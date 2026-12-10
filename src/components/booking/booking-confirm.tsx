@@ -6,6 +6,7 @@ import {
   type BookingFormData,
   type BookingSlot,
 } from "@/lib/booking/domain/form-schema"
+import { formatMeetingSlot } from "@/lib/booking/domain/meeting"
 
 type BookingConfirmProps = {
   formData: BookingFormData
@@ -52,11 +53,20 @@ export function BookingConfirm({
   onReselectDate,
   sessionEmailOptional = false,
 }: BookingConfirmProps) {
+  const meetingSlot = formData.meetingMethod ? selectedSlots[0] : undefined
+  const slotLabel = meetingSlot ? formatMeetingSlot(meetingSlot) : formatSlots(selectedSlots, requestedDateSelection)
   const rows = [
     ["案件名", formData.projectTitle],
-    ["希望日", formatSlots(selectedSlots, requestedDateSelection)],
-    ...(selectedSlots.length > 0 ? [["想定作業時間合計", formatDurationMinutes(getTotalDurationMinutes(selectedSlots))] as const] : []),
-    ["納期(任意)", formData.dueDate],
+    ...(meetingSlot
+      ? ([
+          ["打ち合わせ", slotLabel],
+          ["方法", formData.meetingMethod ?? ""],
+        ] as const)
+      : ([
+          ["希望日", slotLabel],
+          ...(selectedSlots.length > 0 ? [["想定作業時間合計", formatDurationMinutes(getTotalDurationMinutes(selectedSlots))] as const] : []),
+          ["納期(任意)", formData.dueDate],
+        ] as const)),
     ["会社名", formData.companyName],
     ["氏名", formData.contactName],
     [sessionEmailOptional ? "メール(任意)" : "メール", formData.sessionEmail],
@@ -74,7 +84,7 @@ export function BookingConfirm({
             <div className="booking-confirm__submit-actions">
               {onReselectDate ? (
                 <button className="booking-section__text-button" type="button" onClick={() => onReselectDate()}>
-                  希望日を選び直す
+                  {meetingSlot ? "時間を選び直す" : "希望日を選び直す"}
                 </button>
               ) : null}
               {onDismissSubmitError ? (
@@ -87,8 +97,8 @@ export function BookingConfirm({
         </div>
       ) : null}
       <div>
-        <span className="glass-badge booking-confirm__slot-pill">{formatSlots(selectedSlots, requestedDateSelection)}</span>
-        <h2 className="booking-confirm__title">日程相談内容の確認</h2>
+        <span className="glass-badge booking-confirm__slot-pill">{slotLabel}</span>
+        <h2 className="booking-confirm__title">{meetingSlot ? "打ち合わせ内容の確認" : "日程相談内容の確認"}</h2>
       </div>
       <dl className="booking-confirm__list glass-inset">
         {rows.map(([label, value]) => (

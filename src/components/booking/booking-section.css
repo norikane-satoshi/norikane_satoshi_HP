@@ -808,6 +808,95 @@ button.booking-form__slot-pill:focus-visible {
   color: var(--text-primary);
 }
 
+/* Work-day request or meeting-only booking, chosen above the calendar. */
+.booking-kind-switch {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.booking-meeting {
+  display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
+  align-content: start;
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.booking-meeting__next {
+  justify-self: start;
+  min-height: 44px;
+  padding: 10px 20px;
+}
+
+.meeting-picker {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+
+.meeting-picker__dates {
+  display: flex;
+  min-width: 0;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.meeting-picker__times {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+}
+
+.meeting-picker__note {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.8;
+}
+
+.booking-kind-switch button,
+.meeting-picker__option {
+  min-height: 44px;
+  border: 1px solid var(--hp-color-border);
+  background: var(--hp-color-calendar-control-bg);
+  padding: 8px 12px;
+  color: var(--text-primary);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.booking-kind-switch button:hover,
+.meeting-picker__option:hover {
+  background: var(--hp-color-calendar-control-hover-bg);
+}
+
+.booking-kind-switch button:focus-visible,
+.meeting-picker__option:focus-visible {
+  outline: 2px solid var(--hp-color-border-strong);
+  outline-offset: 2px;
+}
+
+.booking-kind-switch button[aria-pressed="true"],
+.meeting-picker__option[aria-pressed="true"] {
+  border-color: var(--hp-color-calendar-candidate);
+  background: var(--hp-color-calendar-candidate);
+  color: var(--hp-color-calendar-on-strong);
+  font-weight: 600;
+}
+
+.booking-kind-switch button {
+  white-space: normal;
+}
+
 @media (max-width: 1024px) {
   .booking-section {
     --booking-card-min-height: 700px;

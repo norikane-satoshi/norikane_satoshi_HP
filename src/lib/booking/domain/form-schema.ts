@@ -107,7 +107,7 @@ export const bookingFormSchema = z.object({
   phone: z.string().trim().max(32, "32 字以内で入力してください"),
   memo: z.string().trim().max(2000, "2000 字以内で入力してください"),
   /** Set only for a meeting-only booking; empty for a work-day request. */
-  meetingMethod: z.union([z.enum(MEETING_METHODS), z.literal("")]).default(""),
+  meetingMethod: z.union([z.enum(MEETING_METHODS), z.literal("")]).optional(),
   agreed: z.boolean().refine((value) => value, {
     message: "規約への同意が必要です",
   }),

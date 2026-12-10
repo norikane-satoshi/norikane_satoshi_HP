@@ -1,9 +1,11 @@
 import { formatBookingDateSelection, type BookingDateSelection, type BookingSlot } from "@/lib/booking/domain/form-schema"
+import { formatMeetingSlot } from "@/lib/booking/domain/meeting"
 
 type BookingDoneProps = {
   selectedSlots: BookingSlot[]
   requestedDateSelection?: BookingDateSelection | null
   entryPoint?: "web" | "line_liff"
+  meetingMethod?: string
 }
 
 function formatSlot(slot: BookingSlot): string {
@@ -27,17 +29,24 @@ function formatSlots(slots: BookingSlot[], requestedDateSelection?: BookingDateS
   return slots.map((slot) => formatSlot(slot)).join(" / ")
 }
 
-export function BookingDone({ selectedSlots, requestedDateSelection = null, entryPoint = "web" }: BookingDoneProps) {
-  const receiptText =
-    entryPoint === "line_liff"
-      ? "公式LINEに受付のお知らせを送ります。内容を確認後、直接ご連絡します。"
-      : "確認メールをお送りしました。内容を確認後、直接ご連絡します。"
+export function BookingDone({
+  selectedSlots,
+  requestedDateSelection = null,
+  entryPoint = "web",
+  meetingMethod = "",
+}: BookingDoneProps) {
+  const meetingSlot = meetingMethod ? selectedSlots[0] : undefined
+  const receiptText = `${
+    entryPoint === "line_liff" ? "公式LINEに受付のお知らせを送ります。" : "確認メールをお送りしました。"
+  }内容を確認後、${meetingSlot ? "接続方法を" : "直接"}ご連絡します。`
 
   return (
     <div className="booking-done glass-card-sm">
-      <h2 className="booking-done__title">日程相談を受け付けました</h2>
+      <h2 className="booking-done__title">{meetingSlot ? "打ち合わせの申し込みを受け付けました" : "日程相談を受け付けました"}</h2>
       <p className="text-hp-muted">{receiptText}</p>
-      <span className="glass-badge booking-done__slot">{formatSlots(selectedSlots, requestedDateSelection)}</span>
+      <span className="glass-badge booking-done__slot">
+        {meetingSlot ? `${formatMeetingSlot(meetingSlot)}（${meetingMethod}）` : formatSlots(selectedSlots, requestedDateSelection)}
+      </span>
     </div>
   )
 }

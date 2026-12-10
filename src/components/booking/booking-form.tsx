@@ -5,6 +5,7 @@ import { useEffect } from "react"
 import { useForm } from "react-hook-form"
 
 import { AutoResizeTextarea } from "@/components/ui/auto-resize-textarea"
+import { formatMeetingSlot, MEETING_METHODS } from "@/lib/booking/domain/meeting"
 import {
   formatBookingDateSelection,
   bookingFormSchema,
@@ -72,11 +73,23 @@ export function BookingForm({
     onValidityChange(isValid)
   }, [isValid, onValidityChange])
 
+  const meeting = Boolean(formData.meetingMethod)
+  const meetingPhoneMissing = formData.meetingMethod === "電話" && !formData.phone.trim()
+
   return (
     <div className="booking-form">
       <div className="booking-form__slot-row">
         <div className="booking-form__slot-list">
-          {requestedDateSelection ? (
+          {meeting && selectedSlots[0] ? (
+            <button
+              type="button"
+              className="glass-badge booking-form__slot-pill"
+              onClick={() => onReselectDate()}
+              aria-label={`打ち合わせ ${formatMeetingSlot(selectedSlots[0])} の時間に戻って選び直す`}
+            >
+              打ち合わせ {formatMeetingSlot(selectedSlots[0])}
+            </button>
+          ) : requestedDateSelection ? (
             <button
               type="button"
               className="glass-badge booking-form__slot-pill"
@@ -102,10 +115,10 @@ export function BookingForm({
           )}
         </div>
         <button className="booking-form__text-link" type="button" onClick={() => onReselectDate()}>
-          希望日
+          {meeting ? "時間" : "希望日"}
         </button>
       </div>
-      {selectedSlots.length > 0 ? (
+      {selectedSlots.length > 0 && !meeting ? (
         <div className="booking-form__duration-total glass-inset">
           <span className="booking-form__label">想定作業時間合計</span>
           <strong>{formatDurationMinutes(getTotalDurationMinutes(selectedSlots))}</strong>
@@ -113,8 +126,24 @@ export function BookingForm({
       ) : null}
 
       <p className="booking-form__callout glass-flat">
-        送信時点では確定予約ではありません。希望日として内容をお預かりし、確認後に直接ご連絡します。
+        {meeting
+          ? "選んだ時間でお預かりします。内容を確認後、接続方法を直接ご連絡します。"
+          : "送信時点では確定予約ではありません。希望日として内容をお預かりし、確認後に直接ご連絡します。"}
       </p>
+
+      {meeting ? (
+        <fieldset className="booking-form__group">
+          <legend className="booking-form__label">方法</legend>
+          <div className="booking-form__grid">
+            {MEETING_METHODS.map((method) => (
+              <label className="booking-choice glass-flat" key={method}>
+                <input type="radio" value={method} {...register("meetingMethod")} />
+                <span>{method}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
 
       <label className="booking-form__group">
         <span className="booking-form__label">案件名</span>
@@ -123,13 +152,15 @@ export function BookingForm({
       </label>
 
       <div className="booking-form__grid">
-        <label className="booking-form__group">
-          <span className="booking-form__label">
-            納期
-            <span className="booking-form__label-optional">(任意)</span>
-          </span>
-          <input className="glass-input booking-form__control" type="date" {...register("dueDate")} />
-        </label>
+        {meeting ? null : (
+          <label className="booking-form__group">
+            <span className="booking-form__label">
+              納期
+              <span className="booking-form__label-optional">(任意)</span>
+            </span>
+            <input className="glass-input booking-form__control" type="date" {...register("dueDate")} />
+          </label>
+        )}
         <label className="booking-form__group">
           <span className="booking-form__label">会社名</span>
           <input className="glass-input booking-form__control" {...register("companyName")} />
@@ -161,9 +192,10 @@ export function BookingForm({
         <label className="booking-form__group">
           <span className="booking-form__label">
             TEL
-            <span className="booking-form__label-optional">(任意)</span>
+            {formData.meetingMethod === "電話" ? null : <span className="booking-form__label-optional">(任意)</span>}
           </span>
           <input className="glass-input booking-form__control" type="tel" {...register("phone")} />
+          {meetingPhoneMissing ? <span className="booking-form__error">電話での打ち合わせには電話番号が必要です</span> : null}
         </label>
       </div>
 

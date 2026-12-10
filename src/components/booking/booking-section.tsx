@@ -8,6 +8,7 @@ import { BookingConfirm } from "@/components/booking/booking-confirm"
 import { BookingDone } from "@/components/booking/booking-done"
 import { BookingFooter } from "@/components/booking/booking-footer"
 import { BookingForm } from "@/components/booking/booking-form"
+import { MeetingSlotPicker } from "@/components/booking/meeting-slot-picker"
 import { mapErrorCodeToJa } from "@/lib/booking/domain/api-schema"
 import type { CalendarBookingFromApi } from "@/lib/booking/server/calendar-free-busy/bookings-repository"
 import type { CalendarBusyEventWithBuffer } from "@/lib/google-calendar/server"
@@ -226,6 +227,15 @@ export function BookingSection({
     [goToStep],
   )
 
+  /** Switch between a work-day request and a meeting-only booking; the choice lives in formData.meetingMethod. */
+  const handleKindChange = (meetingMode: boolean) => {
+    setFormData((current) => ({ ...current, meetingMethod: meetingMode ? current.meetingMethod || "Google Meet" : "" }))
+    setSelectedSlots([])
+    setRequestedDateSelection(null)
+    setFocusSlot(null)
+    setSubmitError(null)
+  }
+
   const handleReselectDate = useCallback((slot?: BookingSlot) => {
     setFocusSlot(slot ?? null)
     setAdjustRequestKey((value) => value + 1)
@@ -290,8 +300,10 @@ export function BookingSection({
     }
   }
 
+  const meeting = Boolean(formData.meetingMethod)
+  const meetingPhoneMissing = formData.meetingMethod === "電話" && !formData.phone.trim()
   const hasScheduleRequest = selectedSlots.length > 0 || Boolean(requestedDateSelection)
-  const canGoNext = (step === "form" && hasScheduleRequest && formValid) || step === "confirm"
+  const canGoNext = (step === "form" && hasScheduleRequest && formValid && !meetingPhoneMissing) || step === "confirm"
 
   const paneClassName = (paneStep: BookingStep) => {
     if (paneStep === step) {
@@ -323,30 +335,55 @@ export function BookingSection({
         aria-hidden={outgoingStep === "calendar" ? "true" : undefined}
         onAnimationEnd={handlePaneAnimationEnd("calendar")}
       >
-        <BookingCalendar
-          viewerUserId={userId}
-          viewerEmail={userEmail}
-          isCalendarAdmin={isCalendarAdmin}
-          teamMemberUserIds={teamMemberUserIds}
-          initialSlots={selectedSlots}
-          initialDateSelection={requestedDateSelection}
-          projectTitle={formData.projectTitle}
-          adjustRequestKey={adjustRequestKey}
-          resetRequestKey={calendarResetRequestKey}
-          focusSlot={focusSlot}
-          teams={teams}
-          selectedTeamId={selectedTeamId}
-          onSelectedTeamIdChange={setSelectedTeamId}
-          initialBusy={initialBusy}
-          initialBookings={initialBookings}
-          initialTentativeDateKeys={initialTentativeDateKeys}
-          initialRange={initialRange}
-          showAvailabilityStatusBlocks={entryPoint === "line_liff"}
-          monthSkeleton={monthSkeleton}
-          remoteRefreshRequestKey={remoteRefreshRequestKey}
-          onCommit={handleCommitSlot}
-          onCodeChange={setCalendarCode}
-        />
+        <div className="booking-kind-switch" role="group" aria-label="申し込みの種類">
+          <button type="button" aria-pressed={!meeting} onClick={() => handleKindChange(false)}>
+            作業の日程を相談
+          </button>
+          <button type="button" aria-pressed={meeting} onClick={() => handleKindChange(true)}>
+            打ち合わせだけ（30分）
+          </button>
+        </div>
+        {meeting ? (
+          <div className="booking-meeting">
+            <p className="meeting-picker__note">
+              オンライン（Google Meet・Zoom）か電話で、30分お話しします。空いている時間だけを表示しています。
+            </p>
+            <MeetingSlotPicker selected={selectedSlots[0] ?? null} onSelect={(slot) => setSelectedSlots([slot])} />
+            <button
+              className="glass-btn booking-meeting__next"
+              type="button"
+              disabled={selectedSlots.length !== 1}
+              onClick={() => handleCommitSlot({ slots: selectedSlots })}
+            >
+              この時間で進む
+            </button>
+          </div>
+        ) : (
+          <BookingCalendar
+            viewerUserId={userId}
+            viewerEmail={userEmail}
+            isCalendarAdmin={isCalendarAdmin}
+            teamMemberUserIds={teamMemberUserIds}
+            initialSlots={selectedSlots}
+            initialDateSelection={requestedDateSelection}
+            projectTitle={formData.projectTitle}
+            adjustRequestKey={adjustRequestKey}
+            resetRequestKey={calendarResetRequestKey}
+            focusSlot={focusSlot}
+            teams={teams}
+            selectedTeamId={selectedTeamId}
+            onSelectedTeamIdChange={setSelectedTeamId}
+            initialBusy={initialBusy}
+            initialBookings={initialBookings}
+            initialTentativeDateKeys={initialTentativeDateKeys}
+            initialRange={initialRange}
+            showAvailabilityStatusBlocks={entryPoint === "line_liff"}
+            monthSkeleton={monthSkeleton}
+            remoteRefreshRequestKey={remoteRefreshRequestKey}
+            onCommit={handleCommitSlot}
+            onCodeChange={setCalendarCode}
+          />
+        )}
       </div>
       <div
         className={paneClassName("form")}
@@ -384,7 +421,12 @@ export function BookingSection({
         aria-hidden={outgoingStep === "done" ? "true" : undefined}
         onAnimationEnd={handlePaneAnimationEnd("done")}
       >
-        <BookingDone selectedSlots={selectedSlots} requestedDateSelection={requestedDateSelection} entryPoint={entryPoint} />
+        <BookingDone
+          selectedSlots={selectedSlots}
+          requestedDateSelection={requestedDateSelection}
+          entryPoint={entryPoint}
+          meetingMethod={formData.meetingMethod}
+        />
       </div>
     </>
   )
