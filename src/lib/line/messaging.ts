@@ -32,14 +32,18 @@ export function sendLineBookingReceipt(args: {
   lineUserId: string
   projectTitle: string
   scheduleLabel: string
+  /** Set for a meeting-only booking. */
+  meetingMethod?: string
 }): Promise<LineSendResult> {
+  const meeting = Boolean(args.meetingMethod)
   const text = [
-    "日程相談を受け付けました。",
+    meeting ? "打ち合わせの申し込みを受け付けました。" : "日程相談を受け付けました。",
     "",
     `案件名: ${args.projectTitle.trim() || "日程相談"}`,
-    `希望日: ${args.scheduleLabel.trim() || "候補日未選択"}`,
+    meeting ? `日時: ${args.scheduleLabel}` : `希望日: ${args.scheduleLabel.trim() || "候補日未選択"}`,
+    ...(meeting ? [`方法: ${args.meetingMethod}`] : []),
     "",
-    "内容を確認し、オーナーから折り返しご連絡します。",
+    meeting ? "内容を確認し、オーナーから接続方法をご連絡します。" : "内容を確認し、オーナーから折り返しご連絡します。",
   ].join("\n")
   return postLineMessage("push", { to: args.lineUserId, messages: [{ type: "text", text }] })
 }

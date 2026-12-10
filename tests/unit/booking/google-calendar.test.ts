@@ -56,6 +56,7 @@ import {
   getCalendarAuthUrl,
   getFreeBusy,
   listBusyEventsWithBuffer,
+  listMeetingEvents,
   listTentativeHoldEvents,
   refreshCalendarAccessToken,
 } from "@/lib/google-calendar/server"
@@ -235,6 +236,44 @@ describe("google-calendar helpers", () => {
     expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({
       privateExtendedProperty: ["source=hp-booking", "notion_task_type=仮押さえ"],
     }))
+  })
+
+  it("keeps meetings (【打ち合わせ】…) out of busy days and 仮キープ days, and lists them on their own", async () => {
+    const hold = { private: { source: "hp-booking", notion_task_type: "仮押さえ" } }
+    mocks.list.mockResolvedValue({
+      data: {
+        items: [
+          {
+            summary: "【仮キープ】【打ち合わせ】案件（Zoom） / 山田",
+            start: { dateTime: "2026-12-14T10:00:00+09:00" },
+            end: { dateTime: "2026-12-14T10:30:00+09:00" },
+            extendedProperties: hold,
+          },
+          {
+            summary: "【打ち合わせ】TELESA / 西田",
+            start: { dateTime: "2026-12-13T14:00:00+09:00" },
+            end: { dateTime: "2026-12-13T14:30:00+09:00" },
+          },
+          {
+            summary: "【仮キープ】作業 / 鈴木",
+            start: { dateTime: "2026-12-15T10:00:00+09:00" },
+            end: { dateTime: "2026-12-15T18:00:00+09:00" },
+            extendedProperties: hold,
+          },
+        ],
+      },
+    })
+    const range = ["calendar_1", "2026-12-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z", "access_token"] as const
+
+    const busy = await listBusyEventsWithBuffer(...range)
+    expect(busy.map((slot) => slot.summary)).toEqual(["【仮キープ】作業 / 鈴木"])
+    await expect(listTentativeHoldEvents(...range)).resolves.toEqual([
+      { start: "2026-12-15T10:00:00+09:00", end: "2026-12-15T18:00:00+09:00" },
+    ])
+    await expect(listMeetingEvents(...range)).resolves.toEqual([
+      { start: "2026-12-14T10:00:00+09:00", end: "2026-12-14T10:30:00+09:00" },
+      { start: "2026-12-13T14:00:00+09:00", end: "2026-12-13T14:30:00+09:00" },
+    ])
   })
 
   it("returns freebusy slots with complete start/end only", async () => {

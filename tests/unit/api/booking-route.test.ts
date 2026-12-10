@@ -12,7 +12,9 @@ const mocks = vi.hoisted(() => ({
   invalidateCalendarFreeBusyCacheForUser: vi.fn(),
   sendBookingConfirmedEmail: vi.fn(),
   sendBookingOwnerNotification: vi.fn(),
+  sendMeetingRequestEmail: vi.fn(),
   sendLineBookingReceipt: vi.fn(),
+  findMeetingDays: vi.fn(),
   refreshCalendarAccessToken: vi.fn(),
   createCalendarEvent: vi.fn(),
   cancelBookingGroupCalendarEvents: vi.fn(),
@@ -77,7 +79,9 @@ vi.mock("@/lib/booking/server/calendar-event-lifecycle", async (importOriginal) 
 vi.mock("@/lib/booking/server/email", () => ({
   sendBookingConfirmedEmail: mocks.sendBookingConfirmedEmail,
   sendBookingOwnerNotification: mocks.sendBookingOwnerNotification,
+  sendMeetingRequestEmail: mocks.sendMeetingRequestEmail,
 }))
+vi.mock("@/lib/booking/server/meeting-slots", () => ({ findMeetingDays: mocks.findMeetingDays }))
 vi.mock("@/lib/line/messaging", () => ({ sendLineBookingReceipt: mocks.sendLineBookingReceipt }))
 vi.mock("@/lib/google-calendar/server", () => ({
   CALENDAR_TOKEN_USER_ID: "satoshi-calendar-owner",
@@ -96,6 +100,8 @@ function request(body: unknown) {
     body: JSON.stringify(body),
   })
 }
+
+const MEETING_SLOT = { start: "2099-06-10T05:00:00.000Z", end: "2099-06-10T05:30:00.000Z" }
 
 function validBooking(overrides: Record<string, unknown> = {}) {
   return {
@@ -153,6 +159,8 @@ function mockHappyPath() {
   mocks.sendBookingConfirmedEmail.mockResolvedValue({ skipped: true })
   mocks.sendLineBookingReceipt.mockResolvedValue({ ok: true })
   mocks.sendBookingOwnerNotification.mockResolvedValue({ skipped: true })
+  mocks.sendMeetingRequestEmail.mockResolvedValue({ skipped: true })
+  mocks.findMeetingDays.mockResolvedValue([{ date: "2099-06-10", slots: [MEETING_SLOT] }])
   mocks.prisma.account.findFirst.mockResolvedValue(null)
   mocks.prisma.calendarToken.findUnique.mockResolvedValue({
     refreshToken: "refresh_token",
@@ -455,6 +463,81 @@ describe("POST /api/booking", () => {
 
     expect(response.status).toBe(200)
     expect(mocks.prisma.bookingGroup.create).toHaveBeenCalled()
+  })
+
+  describe("meeting-only booking", () => {
+    const meeting = (overrides: Record<string, unknown> = {}) => validBooking({
+      selectedSlots: [MEETING_SLOT],
+      meetingMethod: "Google Meet",
+      dueDate: "",
+      ...overrides,
+    })
+
+    it("holds the 30-minute slot as a meeting and tells the owner and the customer", async () => {
+      mockHappyPath()
+
+      const response = await POST(request(meeting()))
+
+      expect(response.status).toBe(200)
+      expect(mocks.createCalendarEvent).toHaveBeenCalledWith(expect.objectContaining({
+        summary: "【仮キープ】【打ち合わせ】Color grading（Google Meet） / Satoshi",
+        start: MEETING_SLOT.start,
+        end: MEETING_SLOT.end,
+      }))
+      const owner = mocks.sendBookingOwnerNotification.mock.calls[0][0]
+      expect(owner.subject).toBe("【Web打ち合わせ予約】Color grading")
+      expect(owner.lines[0]).toBe("HPの予約カレンダーから打ち合わせの申し込みがありました。")
+      expect(owner.lines.join("\n")).toContain("打ち合わせ: 2099/06/10(水) 14:00〜14:30")
+      expect(owner.lines.join("\n")).toContain("方法: Google Meet")
+      expect(mocks.sendMeetingRequestEmail).toHaveBeenCalledWith(expect.objectContaining({
+        to: "satoshi@example.com",
+        scheduleLabel: "2099/06/10(水) 14:00〜14:30",
+        meetingMethod: "Google Meet",
+      }))
+      expect(mocks.sendBookingConfirmedEmail).not.toHaveBeenCalled()
+    })
+
+    it("sends the LINE receipt with the meeting time and method", async () => {
+      mockHappyPath()
+      mocks.auth.mockResolvedValue({ user: { id: "line_user_1", email: null } })
+      mocks.prisma.account.findFirst.mockResolvedValue({ providerAccountId: "Uline123" })
+
+      const response = await POST(request(meeting({ entryPoint: "line_liff", sessionEmail: "", meetingMethod: "Zoom" })))
+
+      expect(response.status).toBe(200)
+      expect(mocks.sendLineBookingReceipt).toHaveBeenCalledWith({
+        lineUserId: "Uline123",
+        projectTitle: "Color grading",
+        scheduleLabel: "2099/06/10(水) 14:00〜14:30",
+        meetingMethod: "Zoom",
+      })
+      expect(mocks.sendBookingOwnerNotification.mock.calls[0][0].subject).toBe("【LINE打ち合わせ予約】Color grading")
+    })
+
+    it("refuses a slot that is no longer free, before saving anything", async () => {
+      mockHappyPath()
+      mocks.findMeetingDays.mockResolvedValue([{ date: "2099-06-10", slots: [] }])
+
+      const response = await POST(request(meeting()))
+
+      expect(response.status).toBe(409)
+      await expect(response.json()).resolves.toEqual({ error: "meeting_slot_unavailable" })
+      expect(mocks.prisma.bookingGroup.create).not.toHaveBeenCalled()
+      expect(mocks.createCalendarEvent).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ["a slot that is not 30 minutes", { selectedSlots: [{ start: MEETING_SLOT.start, end: "2099-06-10T06:00:00.000Z" }] }],
+      ["two slots", { selectedSlots: [MEETING_SLOT, MEETING_SLOT] }],
+      ["a phone meeting without a phone number", { meetingMethod: "電話", phone: "" }],
+    ])("rejects %s", async (_name, overrides) => {
+      mockHappyPath()
+
+      const response = await POST(request(meeting(overrides)))
+
+      expect(response.status).toBe(400)
+      expect(mocks.prisma.bookingGroup.create).not.toHaveBeenCalled()
+    })
   })
 
   it("keeps normal web bookings blocked when the authenticated session has no email", async () => {

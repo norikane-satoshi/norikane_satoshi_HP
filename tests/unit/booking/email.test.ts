@@ -437,3 +437,24 @@ describe("booking email sender", () => {
     expect(mocks.send.mock.calls[0][0].text).toContain("変更後:")
   })
 })
+
+describe("meeting request email", () => {
+  it("states the meeting time and method, and that the connection details follow", async () => {
+    const { buildMeetingRequestEmail } = await import("@/lib/booking/server/email")
+    const mail = buildMeetingRequestEmail({
+      to: "client@example.com",
+      projectTitle: "YouTube番組",
+      scheduleLabel: "2026/12/13(日) 14:00〜14:30",
+      meetingMethod: "Google Meet",
+      bookingGroupId: "group_1",
+      memo: "継続案件の相談",
+    })
+
+    expect(mail.subject).toBe("【打ち合わせ受付】YouTube番組（2026/12/13(日) 14:00〜14:30）")
+    expect(mail.text).toContain("則兼本人から接続方法をご連絡します")
+    expect(mail.text).toContain("日時: 2026/12/13(日) 14:00〜14:30")
+    expect(mail.text).toContain("方法: Google Meet")
+    expect(mail.text).toContain("補足: 継続案件の相談")
+    expect(mail.text).not.toContain("仮キープ")
+  })
+})

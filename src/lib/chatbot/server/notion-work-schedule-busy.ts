@@ -1,3 +1,4 @@
+import { isMeetingTitle } from "@/lib/booking/domain/meeting"
 import {
   getNotionClient,
   IB_WORK_DATA_SOURCE_ID,
@@ -9,6 +10,7 @@ import type {
 } from "@notionhq/client/build/src/api-endpoints"
 
 const SCHEDULED_AT_PROPERTY = "実施予定日"
+const TITLE_PROPERTY = "名前"
 const TASK_TYPE_PROPERTY = "タスク種別"
 const TENTATIVE_TASK_TYPE = "仮押さえ"
 const CACHE_TTL_MS = 120_000
@@ -95,7 +97,7 @@ export async function getNotionWorkTentativeDateKeys(args: {
   const results = await queryWorkSchedulePages(args.to)
   const dateKeys = new Set<string>()
   for (const row of results) {
-    if (getTaskType(row) !== TENTATIVE_TASK_TYPE) continue
+    if (getTaskType(row) !== TENTATIVE_TASK_TYPE || isMeetingRow(row)) continue
     const property = row.properties[SCHEDULED_AT_PROPERTY]
     if (!property || property.type !== "date" || !property.date?.start) continue
     if (!isEffectivelyAllDay(property.date.start, property.date.end)) continue
@@ -144,6 +146,9 @@ async function queryWorkSchedulePages(to: string): Promise<PageObjectResponse[]>
 function toBusyInterval(page: PageObjectResponse): BusyInterval | null {
   const property = page.properties[SCHEDULED_AT_PROPERTY]
   if (!property || property.type !== "date" || !property.date?.start) return null
+  // 打ち合わせ（名前が【打ち合わせ】で始まる行）は日を押さえない。時間は Google カレンダー側の
+  // 打ち合わせの予定として、打ち合わせの空き枠を計算するときだけ使う。
+  if (isMeetingRow(page)) return null
   // 終日の行は「その日を丸ごと押さえた」枠。仮押さえだけは上書き可能なソフトロックなので
   // busy にせず getNotionWorkTentativeDateKeys 側で「仮」として扱う。それ以外
   // （本予約 / スケジュール / 種別空欄）は終日 NG として busy に載せる。
@@ -167,6 +172,12 @@ function toBusyInterval(page: PageObjectResponse): BusyInterval | null {
     end: end.toISOString(),
     source: "notion_work",
   }
+}
+
+function isMeetingRow(page: PageObjectResponse): boolean {
+  const property = page.properties[TITLE_PROPERTY]
+  if (!property || property.type !== "title") return false
+  return isMeetingTitle(property.title.map((item) => item.plain_text).join(""))
 }
 
 function getTaskType(page: PageObjectResponse): string | null {

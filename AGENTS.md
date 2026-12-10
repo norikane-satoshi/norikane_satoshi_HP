@@ -58,13 +58,20 @@ Start a verification dev server only when the current task needs it; no dev serv
 チャットボットパネル（`/api/chatbot/booking-candidates`）の 3 経路は、IB_仕事 の予定を
 次のとおり扱う。この挙動を壊す変更を入れない。
 
-判定は **実施予定日が実施時間を持つか** と **タスク種別** の 2 軸だけで決める。
+判定は **実施予定日が実施時間を持つか** と **タスク種別** の 2 軸で決める。例外は打ち合わせだけ（表の最終行）。
 
 | 実施予定日 | タスク種別 | 3 経路での扱い |
 |---|---|---|
 | 実施時間あり | 何でも | **NG（予約不可）**。その日全体を日付ロックする |
 | 終日 | 仮押さえ | **仮（tentative）**。上書き可能なソフトロックなので選択は妨げない |
 | 終日 | 本予約 / スケジュール / 空欄 | **NG（予約不可）**。その期間の全日を日付ロックする |
+| 何でも（名前が【打ち合わせ】で始まる行） | 何でも | **扱わない**。日付ロックも仮もしない |
+
+**打ち合わせ**は名前で見分ける。名前が `【打ち合わせ】` で始まる行・予定（先頭の `【仮キープ】` は
+無視）は、Notion 経路でも Google カレンダー経路でも日を押さえない。打ち合わせの時間は、打ち合わせの
+空き枠（`/api/booking/meeting-slots`）を計算するときだけ使う。空き枠は、上の表で NG にも仮にも
+ならない日の 10:00〜22:00 の 30 分枠から、既存の打ち合わせに重なる枠を除いたもの。判定は
+`isMeetingTitle`（`src/lib/booking/domain/meeting.ts`）に集約する。
 
 **「終日」の定義は日付型に限らない。** 次のどちらも終日として扱う。
 
@@ -98,7 +105,8 @@ Start a verification dev server only when the current task needs it; no dev serv
 `src/lib/chatbot/server/notion-work-schedule-busy.test.ts`,
 `tests/unit/booking/public-availability-allday-busy.test.ts`,
 `tests/unit/booking/booking-calendar-locked-dates.test.ts`,
-`tests/unit/booking/google-calendar.test.ts`
+`tests/unit/booking/google-calendar.test.ts`,
+`tests/unit/booking/meeting.test.ts`
 
 ## 本番反映ルール（チャットボット・予約カレンダー）
 

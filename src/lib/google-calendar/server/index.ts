@@ -3,6 +3,7 @@ import { assertBookingExternalWritesEnabled } from "@/lib/booking/server/externa
 import { google } from "googleapis"
 
 import { calendarBookingSummary } from "@/lib/booking/domain/calendar-summary"
+import { isMeetingTitle } from "@/lib/booking/domain/meeting"
 import { prisma } from "@/lib/prisma"
 
 const CALENDAR_SCOPES = [
@@ -304,6 +305,8 @@ export async function listBusyEventsWithBuffer(
       // IB_仕事 のミラーである終日イベントは、GCal 側からは仮押さえ（選択可）と
       // 本予約（NG）を区別できない。タスク種別を持つ Notion 経路を唯一の権威にする。
       if (isNotionMirroredAllDayEvent(event)) continue
+      // 打ち合わせは日を押さえない（listMeetingEvents で別に読む）。
+      if (isMeetingTitle(event.summary)) continue
       const start = event.start?.dateTime ?? toJstMidnightIso(event.start?.date)
       const end = event.end?.dateTime ?? toJstMidnightIso(event.end?.date)
       if (!start || !end) continue
@@ -357,9 +360,49 @@ export async function listTentativeHoldEvents(
       const privateProperties = event.extendedProperties?.private
       if (privateProperties?.source !== "hp-booking") continue
       if (privateProperties.notion_task_type !== "仮押さえ") continue
+      if (isMeetingTitle(event.summary)) continue
 
       const start = event.start?.dateTime ?? event.start?.date
       const end = event.end?.dateTime ?? event.end?.date
+      if (!start || !end) continue
+      slots.push({ start, end })
+    }
+
+    pageToken = response.data.nextPageToken ?? undefined
+  } while (pageToken)
+
+  return slots
+}
+
+/** Timed meetings (titles starting with 【打ち合わせ】), for computing free meeting slots. */
+export async function listMeetingEvents(
+  calendarId: string,
+  timeMin: string,
+  timeMax: string,
+  accessToken: string,
+): Promise<CalendarBusySlot[]> {
+  const oauth2Client = createCalendarOAuthClient()
+  oauth2Client.setCredentials({ access_token: accessToken })
+
+  const calendar = google.calendar({ version: "v3", auth: oauth2Client })
+  const slots: CalendarBusySlot[] = []
+  let pageToken: string | undefined
+
+  do {
+    const response = await calendar.events.list({
+      calendarId,
+      timeMin,
+      timeMax,
+      singleEvents: true,
+      orderBy: "startTime",
+      showDeleted: false,
+      pageToken,
+    })
+
+    for (const event of response.data.items ?? []) {
+      if (!isMeetingTitle(event.summary)) continue
+      const start = event.start?.dateTime
+      const end = event.end?.dateTime
       if (!start || !end) continue
       slots.push({ start, end })
     }

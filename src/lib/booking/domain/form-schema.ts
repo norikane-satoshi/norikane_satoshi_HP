@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { MEETING_METHODS } from "@/lib/booking/domain/meeting"
+
 export type BookingStep = "calendar" | "form" | "confirm" | "done"
 
 export type BookingSlot = {
@@ -104,6 +106,8 @@ export const bookingFormSchema = z.object({
   ),
   phone: z.string().trim().max(32, "32 字以内で入力してください"),
   memo: z.string().trim().max(2000, "2000 字以内で入力してください"),
+  /** Set only for a meeting-only booking; empty for a work-day request. */
+  meetingMethod: z.union([z.enum(MEETING_METHODS), z.literal("")]).default(""),
   agreed: z.boolean().refine((value) => value, {
     message: "規約への同意が必要です",
   }),
@@ -120,6 +124,7 @@ export function createDefaultBookingFormData(sessionEmail: string): BookingFormD
     sessionEmail,
     phone: "",
     memo: "",
+    meetingMethod: "",
     agreed: false,
   }
 }

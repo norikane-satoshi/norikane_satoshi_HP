@@ -16,11 +16,15 @@ import {
   getNotionWorkTentativeDateKeys,
 } from "./notion-work-schedule-busy"
 
-function page(date: { start: string; end?: string | null }, taskType: string) {
+function page(date: { start: string; end?: string | null }, taskType: string, title = "仕事") {
   return {
     object: "page",
-    id: `${date.start}-${taskType}`,
+    id: `${date.start}-${taskType}-${title}`,
     properties: {
+      名前: {
+        type: "title",
+        title: [{ plain_text: title }],
+      },
       実施予定日: {
         type: "date",
         date,
@@ -79,6 +83,22 @@ describe("notion work schedule busy reader", () => {
         to: "2026-08-01T00:00:00.000+09:00",
       }),
     ).resolves.toEqual(["2026-07-16", "2026-07-17"])
+  })
+
+  it("never lets a meeting row (named 【打ち合わせ】…) lock or soft-lock a day", async () => {
+    mocks.query.mockResolvedValue({
+      results: [
+        page({ start: "2026-12-13T14:00:00.000+09:00", end: "2026-12-13T14:30:00.000+09:00" }, "本予約", "【打ち合わせ】TELESA / 西田"),
+        page({ start: "2026-12-14T10:00:00.000+09:00", end: "2026-12-14T10:30:00.000+09:00" }, "仮押さえ", "【仮キープ】【打ち合わせ】案件（Zoom） / 山田"),
+        page({ start: "2026-12-15", end: null }, "仮押さえ", "【打ち合わせ】終日で入れた打ち合わせ"),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+    const range = { from: "2026-12-01T00:00:00.000+09:00", to: "2027-01-01T00:00:00.000+09:00" }
+
+    await expect(getNotionWorkScheduleBusyIntervals(range)).resolves.toEqual([])
+    await expect(getNotionWorkTentativeDateKeys(range)).resolves.toEqual([])
   })
 
   it("bounds distinct cached ranges and reclaims expired entries while retaining live results", async () => {

@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { bookingFormSchema, isValidBookingDateRange, normalizeBookingDateKeys } from "@/lib/booking/domain/form-schema"
+import { MEETING_MINUTES } from "@/lib/booking/domain/meeting"
 
 const slotSchema = z.object({
   start: z.string().datetime(),
@@ -35,6 +36,16 @@ export const bookingApiSchema = bookingFormSchema
         message: "希望日の終了日は開始日以降にしてください",
         path: ["requestedDateRange", "endDate"],
       })
+    }
+    if (value.meetingMethod) {
+      const [slot] = value.selectedSlots
+      const minutes = slot ? (Date.parse(slot.end) - Date.parse(slot.start)) / 60_000 : 0
+      if (value.selectedSlots.length !== 1 || minutes !== MEETING_MINUTES) {
+        context.addIssue({ code: "custom", message: "打ち合わせの時間を1つ選択してください", path: ["selectedSlots"] })
+      }
+      if (value.meetingMethod === "電話" && value.phone.trim() === "") {
+        context.addIssue({ code: "custom", message: "電話での打ち合わせには電話番号が必要です", path: ["phone"] })
+      }
     }
     value.selectedSlots.forEach((slot, index) => {
       const start = new Date(slot.start)
@@ -81,6 +92,7 @@ export type BookingApiErrorCode =
   | "unauthorized"
   | "invalid_request"
   | "calendar_unavailable"
+  | "meeting_slot_unavailable"
   | "unknown"
 
 export function mapErrorCodeToJa(code: string | null | undefined): string {
@@ -89,6 +101,7 @@ export function mapErrorCodeToJa(code: string | null | undefined): string {
     unauthorized: "セッションが切れました、ログインし直してください",
     invalid_request: "入力内容に不備があります",
     calendar_unavailable: "カレンダー連携に一時的な問題が発生しています。時間をおいて再度お試しください",
+    meeting_slot_unavailable: "その時間は先に埋まりました。別の時間を選んでください",
     unknown: "予約申込で予期せぬエラーが発生しました",
   } satisfies Record<BookingApiErrorCode, string>
 

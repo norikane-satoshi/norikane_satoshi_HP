@@ -1,0 +1,101 @@
+import { formatBookingDate } from "@/lib/booking/domain/booking-display"
+
+/**
+ * A meeting-only booking: one 30-minute online or phone meeting, not a work day.
+ *
+ * A calendar entry is a meeting when its name starts with 【打ち合わせ】 (a leading 【仮キープ】 is
+ * ignored). Meetings never lock a day for work bookings; they only fill their own time when free
+ * meeting slots are computed. See the availability contract in AGENTS.md.
+ */
+export const MEETING_TITLE_MARK = "【打ち合わせ】"
+export const MEETING_METHODS = ["Google Meet", "Zoom", "電話"] as const
+export type MeetingMethod = (typeof MEETING_METHODS)[number]
+
+export const MEETING_MINUTES = 30
+const FIRST_START_MINUTE = 10 * 60
+const LAST_END_MINUTE = 22 * 60
+const MINUTE_MS = 60 * 1000
+const DAY_MS = 24 * 60 * MINUTE_MS
+const JST_OFFSET_MS = 9 * 60 * MINUTE_MS
+
+export type MeetingSlot = { start: string; end: string }
+export type MeetingDay = { date: string; slots: MeetingSlot[] }
+type Interval = { start: string; end: string }
+
+export function isMeetingTitle(title: string | null | undefined): boolean {
+  return (title ?? "").trim().replace(/^【仮キープ】\s*/, "").startsWith(MEETING_TITLE_MARK)
+}
+
+export function isMeetingMethod(value: unknown): value is MeetingMethod {
+  return MEETING_METHODS.includes(value as MeetingMethod)
+}
+
+export function jstDateKey(date: Date): string {
+  return new Date(date.getTime() + JST_OFFSET_MS).toISOString().slice(0, 10)
+}
+
+export function addDateKeyDays(dateKey: string, days: number): string {
+  return new Date(Date.parse(`${dateKey}T00:00:00.000Z`) + days * DAY_MS).toISOString().slice(0, 10)
+}
+
+function jstDayStartMs(dateKey: string): number {
+  return Date.parse(`${dateKey}T00:00:00.000+09:00`)
+}
+
+function overlaps(startMs: number, endMs: number, interval: Interval): boolean {
+  return Date.parse(interval.start) < endMs && Date.parse(interval.end) > startMs
+}
+
+/**
+ * Free meeting slots, day by day. A day is offered only when it is after today, has no work
+ * (no busy entry of any kind and no 仮キープ day), and still has a 30-minute slot between
+ * 10:00 and 22:00 that no other meeting overlaps.
+ */
+export function buildMeetingDays(input: {
+  from: string
+  to: string
+  now: Date
+  busy: Interval[]
+  tentativeDateKeys: string[]
+  meetings: Interval[]
+}): MeetingDay[] {
+  const firstOpenDay = addDateKeyDays(jstDateKey(input.now), 1)
+  const tentative = new Set(input.tentativeDateKeys)
+  const days: MeetingDay[] = []
+
+  for (let date = input.from; date <= input.to; date = addDateKeyDays(date, 1)) {
+    if (date < firstOpenDay || tentative.has(date)) continue
+    const dayStart = jstDayStartMs(date)
+    if (input.busy.some((interval) => overlaps(dayStart, dayStart + DAY_MS, interval))) continue
+
+    const slots: MeetingSlot[] = []
+    for (let minute = FIRST_START_MINUTE; minute + MEETING_MINUTES <= LAST_END_MINUTE; minute += MEETING_MINUTES) {
+      const startMs = dayStart + minute * MINUTE_MS
+      const endMs = startMs + MEETING_MINUTES * MINUTE_MS
+      if (input.meetings.some((meeting) => overlaps(startMs, endMs, meeting))) continue
+      slots.push({ start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString() })
+    }
+    if (slots.length > 0) days.push({ date, slots })
+  }
+
+  return days
+}
+
+export function isOfferedMeetingSlot(days: MeetingDay[], slot: MeetingSlot): boolean {
+  const start = Date.parse(slot.start)
+  const end = Date.parse(slot.end)
+  return days.some((day) => day.slots.some((offered) => Date.parse(offered.start) === start && Date.parse(offered.end) === end))
+}
+
+function jstTime(value: string): string {
+  return new Date(Date.parse(value) + JST_OFFSET_MS).toISOString().slice(11, 16)
+}
+
+/** 2026/12/13(日) 14:00〜14:30 */
+export function formatMeetingSlot(slot: MeetingSlot): string {
+  return `${formatBookingDate(jstDateKey(new Date(slot.start)))} ${jstTime(slot.start)}〜${jstTime(slot.end)}`
+}
+
+export function formatMeetingTime(value: string): string {
+  return jstTime(value)
+}

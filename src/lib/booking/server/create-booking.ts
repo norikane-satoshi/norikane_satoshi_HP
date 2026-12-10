@@ -20,6 +20,7 @@ import {
 import {
   sendBookingConfirmedEmail,
   sendBookingOwnerNotification,
+  sendMeetingRequestEmail,
   type BookingEmailArgs,
 } from "@/lib/booking/server/email"
 import {
@@ -28,6 +29,8 @@ import {
   type CalendarEventWriteInput,
 } from "@/lib/google-calendar/server"
 import { sendLineBookingReceipt } from "@/lib/line/messaging"
+import { formatMeetingSlot, isOfferedMeetingSlot } from "@/lib/booking/domain/meeting"
+import { findMeetingDays } from "@/lib/booking/server/meeting-slots"
 import { prisma } from "@/lib/prisma"
 import { logPrivacySafeChatbotEvent } from "@/lib/chatbot/server/boundary-event-log"
 
@@ -55,7 +58,8 @@ function nullable(value: string): string | null {
 
 function createDescription(input: BookingApiInput): string {
   const fields = [
-    ["候補日", getScheduleLabel(input)],
+    input.meetingMethod ? ["打ち合わせ", getScheduleLabel(input)] : ["候補日", getScheduleLabel(input)],
+    ...(input.meetingMethod ? [["方法", input.meetingMethod]] : []),
     ["案件名", input.projectTitle],
     ["納期", formatBookingDate(input.dueDate)],
     ["会社名", input.companyName],
@@ -68,6 +72,8 @@ function createDescription(input: BookingApiInput): string {
 }
 
 function createSummary(input: BookingApiInput): string {
+  // 【打ち合わせ】 marks a meeting: it never locks the day (see isMeetingTitle).
+  if (input.meetingMethod) return `【仮キープ】【打ち合わせ】${input.projectTitle}（${input.meetingMethod}） / ${input.contactName}`
   return `【仮キープ】${input.projectTitle} / ${input.contactName}`
 }
 
@@ -95,6 +101,7 @@ function getRequestedDateSelection(input: BookingApiInput): BookingDateSelection
 }
 
 function getScheduleLabel(input: BookingApiInput): string {
+  if (input.meetingMethod && input.selectedSlots[0]) return formatMeetingSlot(input.selectedSlots[0])
   if (input.selectedSlots.length > 0) {
     return input.selectedSlots.map((slot) => formatBookingSlot(slot.start, slot.end)).join(" / ")
   }
@@ -138,6 +145,7 @@ async function sendCustomerReceipt(
       lineUserId,
       projectTitle: input.projectTitle,
       scheduleLabel,
+      ...(input.meetingMethod ? { meetingMethod: input.meetingMethod } : {}),
     })
     if (!result.ok) {
       logPrivacySafeChatbotEvent({
@@ -146,6 +154,22 @@ async function sendCustomerReceipt(
         errorCode: "line_receipt_failed",
       })
     }
+    return
+  }
+
+  if (input.meetingMethod) {
+    if (!to) return
+    await warnOnEmailFailure(
+      sendMeetingRequestEmail({
+        to,
+        projectTitle: input.projectTitle,
+        scheduleLabel,
+        meetingMethod: input.meetingMethod,
+        bookingGroupId,
+        memo: input.memo,
+      }),
+      "meeting_request",
+    )
     return
   }
 
@@ -161,15 +185,30 @@ async function findLineUserId(userId: string): Promise<string | null> {
   return account?.providerAccountId ?? null
 }
 
-/** Tells the owner about a booking sent from the web or LINE calendar. The chatbot route sends its own. */
-async function notifyOwner(input: BookingApiInput, bookingGroupId: string, contactEmail: string | null) {
-  const viaLine = input.entryPoint === "line_liff"
+/**
+ * Tells the owner about a booking sent from the web or LINE calendar, and about every meeting.
+ * A chatbot work-day booking gets its own notice from the chatbot route.
+ */
+async function notifyOwner(
+  input: BookingApiInput,
+  bookingGroupId: string,
+  contactEmail: string | null,
+  originatedFrom: "web" | "line_liff" | "chatbot",
+) {
+  const source = originatedFrom === "chatbot"
+    ? { tag: "チャットボット", place: "チャットボット" }
+    : originatedFrom === "line_liff"
+      ? { tag: "LINE", place: "公式LINEの予約カレンダー" }
+      : { tag: "Web", place: "HPの予約カレンダー" }
+  const meeting = Boolean(input.meetingMethod)
   try {
     await sendBookingOwnerNotification({
-      subject: `【${viaLine ? "LINE" : "Web"}予約通知】${input.projectTitle}`,
+      subject: meeting
+        ? `【${source.tag}打ち合わせ予約】${input.projectTitle}`
+        : `【${source.tag}予約通知】${input.projectTitle}`,
       replyTo: contactEmail ?? undefined,
       lines: [
-        `${viaLine ? "公式LINEの予約カレンダー" : "HPの予約カレンダー"}から申し込みがありました。`,
+        `${source.place}から${meeting ? "打ち合わせの" : ""}申し込みがありました。`,
         "",
         createDescription({ ...input, sessionEmail: contactEmail ?? "" }),
         `予約番号: ${bookingGroupId}`,
@@ -238,6 +277,9 @@ export async function createBookingFromApiInput({
   const calendarId = process.env.GOOGLE_CALENDAR_BUSY_SOURCE_ID
   const teamId = input.teamId ?? null
   const requestedDateSelection = hasSelectedSlots ? null : getRequestedDateSelection(input)
+  if (input.meetingMethod && !isOfferedMeetingSlot(await findMeetingDays(), primarySlot)) {
+    return { body: { error: "meeting_slot_unavailable" }, status: 409 }
+  }
   const lineUserId = input.entryPoint === "line_liff" ? await findLineUserId(userId) : null
   const storedMemo = [originatedFrom === "chatbot" || !hasSelectedSlots ? `希望日: ${scheduleLabel}` : undefined, input.memo]
     .map((value) => value?.trim())
@@ -344,7 +386,8 @@ export async function createBookingFromApiInput({
   }
 
   const bookingIds = bookingGroup.timeSlots.map((slot) => slot.id)
-  if (originatedFrom !== "chatbot") await notifyOwner(input, bookingGroup.id, userEmail)
+  const source = originatedFrom ?? input.entryPoint ?? "web"
+  if (source !== "chatbot" || input.meetingMethod) await notifyOwner(input, bookingGroup.id, userEmail, source)
 
   const confirmBooking = async (gcalEventId?: string | null) => {
     await prisma.bookingGroup.update({

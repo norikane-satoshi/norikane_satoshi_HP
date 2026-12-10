@@ -258,6 +258,43 @@ export function buildBookingConfirmedEmail(args: BookingEmailArgs) {
   return { subject, lines, text: lines.join("\n"), html: paragraphsToHtml(lines) }
 }
 
+export type MeetingRequestEmailArgs = {
+  to: string
+  projectTitle: string
+  scheduleLabel: string
+  meetingMethod: string
+  bookingGroupId: string
+  memo?: string
+}
+
+export function buildMeetingRequestEmail(args: MeetingRequestEmailArgs) {
+  const subject = `【打ち合わせ受付】${args.projectTitle}（${args.scheduleLabel}）`
+  const lines = [
+    "打ち合わせのお申し込みを受け付けました。",
+    "内容を確認のうえ、則兼本人から接続方法をご連絡します。",
+    "",
+    `案件名: ${args.projectTitle}`,
+    `日時: ${args.scheduleLabel}`,
+    `方法: ${args.meetingMethod}`,
+    `予約番号: ${args.bookingGroupId}`,
+    ...(args.memo?.trim() ? [`補足: ${args.memo.trim()}`] : []),
+    "内容に誤りがあれば、このメールへの返信でお知らせください",
+    "",
+    "このメールは受付内容の控えです。",
+    ...signatureLines(),
+  ]
+  return { subject, lines, text: lines.join("\n"), html: paragraphsToHtml(lines) }
+}
+
+export async function sendMeetingRequestEmail(args: MeetingRequestEmailArgs): Promise<BookingEmailResult> {
+  return sendBookingEmail({
+    tag: "tentative_hold",
+    to: args.to,
+    replyTo: getBookingOwnerEmail(),
+    ...buildMeetingRequestEmail(args),
+  })
+}
+
 export async function sendBookingConfirmedEmail(args: BookingEmailArgs): Promise<BookingEmailResult> {
   return sendBookingEmail({
     tag: "tentative_hold",
