@@ -2,7 +2,7 @@
 
 import "@testing-library/jest-dom/vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ChatbotBookingCard } from "@/components/chatbot/widget/ChatbotBookingCard"
 import type { CandidateWindow, WorkflowEstimate } from "@/lib/chatbot/domain/workflow-estimate"
@@ -23,7 +23,16 @@ const candidates: CandidateWindow[] = [
   { start: "2026-12-04T00:00:00.000+09:00", end: "2026-12-05T00:00:00.000+09:00", label: "12月4日 単日" },
 ]
 
-afterEach(cleanup)
+// The candidates are fixed dates, so "today" is fixed before them; past days are not selectable.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] })
+  vi.setSystemTime(new Date("2026-11-20T00:00:00+09:00"))
+})
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 function renderCard(props: Partial<React.ComponentProps<typeof ChatbotBookingCard>> = {}) {
   return render(

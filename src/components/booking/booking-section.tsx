@@ -12,6 +12,7 @@ import { mapErrorCodeToJa } from "@/lib/booking/domain/api-schema"
 import type { CalendarBookingFromApi } from "@/lib/booking/server/calendar-free-busy/bookings-repository"
 import type { CalendarBusyEventWithBuffer } from "@/lib/google-calendar/server"
 import { clearDraft, hasDraft, loadDraft, saveDraft } from "@/lib/booking/client/draft-storage"
+import { BOOKING_STEPS, getOpeningStep, getStepFromUrl, pushStep } from "@/lib/booking/client/step-url"
 import {
   createDefaultBookingFormData,
   mergeBookingFormData,
@@ -41,15 +42,7 @@ type TeamOption = {
 
 type StepTransitionDirection = "forward" | "back"
 
-const steps: BookingStep[] = ["calendar", "form", "confirm", "done"]
 const FORCE_REFRESH_AFTER_SUBMIT_KEY = "booking:force-refresh-after-submit"
-
-function getStepFromUrl(): BookingStep {
-  if (typeof window === "undefined") return "calendar"
-
-  const value = new URLSearchParams(window.location.search).get("step")
-  return steps.includes(value as BookingStep) ? (value as BookingStep) : "calendar"
-}
 
 function getNextStep(step: BookingStep): BookingStep {
   if (step === "calendar") return "form"
@@ -79,12 +72,6 @@ function hasDraftContent(
     formData.contactName.trim() !== "" ||
     formData.memo.trim() !== ""
   )
-}
-
-function pushStep(step: BookingStep): void {
-  const url = new URL(window.location.href)
-  url.search = `?step=${step}`
-  window.history.pushState({ step }, "", url.toString())
 }
 
 function getInitialRemoteRefreshRequestKey(): number {
@@ -165,7 +152,7 @@ export function BookingSection({
   )
 
   useEffect(() => {
-    const initialStep = getStepFromUrl()
+    const initialStep = getOpeningStep()
     // Initial state comes from URL/local storage after client hydration.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStep(initialStep)
@@ -206,7 +193,7 @@ export function BookingSection({
 
       setSubmitError(null)
       setOutgoingStep(step)
-      setTransitionDirection(steps.indexOf(nextStep) > steps.indexOf(step) ? "forward" : "back")
+      setTransitionDirection(BOOKING_STEPS.indexOf(nextStep) > BOOKING_STEPS.indexOf(step) ? "forward" : "back")
       setStep(nextStep)
       pushStep(nextStep)
     },
