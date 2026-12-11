@@ -2,6 +2,7 @@ import type { BookingCalendarEvent, Prisma } from "@prisma/client"
 
 import { calendarBookingSummary } from "@/lib/booking/domain/calendar-summary"
 import { normalizeBookingDateKeys } from "@/lib/booking/domain/form-schema"
+import { isMeetingTitle } from "@/lib/booking/domain/meeting"
 import {
   createCalendarEvent,
   deleteCalendarEventWithAccessToken,
@@ -38,7 +39,18 @@ export type BookingCalendarEventIntent = {
 }
 
 type RequestedDateRange = { start: string; end: string }
-type CalendarCustomerIdentity = { customerName?: string; customerCompany?: string }
+/** What the calendar entry carries from its booking, besides the entry itself. */
+type CalendarGroupFields = { customerName?: string; customerCompany?: string; notionContext?: NotionContext }
+
+/** IB_仕事's 文脈: where the owner is for the booking. Other 文脈 tags on the row are left to the owner. */
+export type NotionContext = "ホーム" | "オフィス" | "外出"
+const ON_SITE_MEMO_LINE = /^\s*作業場所[^:：\n]*[:：]\s*先方/mu
+
+/** Meetings are taken from home; work at the client's place is out; other work is at the studio. */
+export function bookingNotionContext(summary: string, memo: string | null | undefined): NotionContext {
+  if (isMeetingTitle(summary)) return "ホーム"
+  return ON_SITE_MEMO_LINE.test(memo ?? "") ? "外出" : "オフィス"
+}
 
 function nextDateKey(dateKey: string): string {
   const [year, month, day] = dateKey.split("-").map(Number)
@@ -160,7 +172,7 @@ function calendarProjectionMatches(
     privateProperties?: Record<string, string>
   },
   event: BookingCalendarEvent,
-  customerIdentity: CalendarCustomerIdentity,
+  groupFields: CalendarGroupFields,
 ): boolean {
   if (!existing.start || !existing.end || existing.dateOnly === undefined) return true
   const expectedTransparency = event.transparency ?? "opaque"
@@ -172,17 +184,18 @@ function calendarProjectionMatches(
     && existing.colorId === event.colorId
     && existing.notionTaskType === (event.notionTaskType ?? undefined)
     && (existing.transparency ?? "opaque") === expectedTransparency
-    && (customerIdentity.customerName === undefined || existing.privateProperties?.customer_name === customerIdentity.customerName)
-    && (customerIdentity.customerCompany === undefined || (existing.privateProperties?.customer_company ?? "") === customerIdentity.customerCompany)
+    && (groupFields.customerName === undefined || existing.privateProperties?.customer_name === groupFields.customerName)
+    && (groupFields.customerCompany === undefined || (existing.privateProperties?.customer_company ?? "") === groupFields.customerCompany)
+    && (groupFields.notionContext === undefined || existing.privateProperties?.notion_context === groupFields.notionContext)
 }
 
 async function updateCalendarEventFromIntent(input: {
   event: BookingCalendarEvent
   calendarId: string
   accessToken: string
-  customerIdentity: CalendarCustomerIdentity
+  groupFields: CalendarGroupFields
 }): Promise<void> {
-  const { event, calendarId, accessToken, customerIdentity } = input
+  const { event, calendarId, accessToken, groupFields } = input
   await updateCalendarEvent({
     calendarId,
     eventId: event.eventId,
@@ -194,7 +207,7 @@ async function updateCalendarEventFromIntent(input: {
     description: event.description,
     colorId: event.colorId,
     bookingGroupId: event.bookingGroupId,
-    ...customerIdentity,
+    ...groupFields,
     notionTaskType: event.notionTaskType === "本予約" ? "本予約" : "仮押さえ",
     transparency: event.transparency === "transparent" ? "transparent" : "opaque",
   })
@@ -289,10 +302,14 @@ export async function syncCalendarEventIntent(input: {
 
     const group = await prisma.bookingGroup.findUnique({
       where: { id: event.bookingGroupId },
-      select: { contactName: true, companyName: true },
+      select: { contactName: true, companyName: true, memo: true },
     })
-    const customerIdentity: CalendarCustomerIdentity = group
-      ? { customerName: group.contactName, customerCompany: group.companyName ?? "" }
+    const groupFields: CalendarGroupFields = group
+      ? {
+          customerName: group.contactName,
+          customerCompany: group.companyName ?? "",
+          notionContext: bookingNotionContext(event.summary, group.memo),
+        }
       : {}
 
     if (status === BOOKING_CALENDAR_EVENT_STATUS.confirmed && input.verifyConfirmed) {
@@ -300,8 +317,8 @@ export async function syncCalendarEventIntent(input: {
       if (existing) {
         assertCalendarEventOwnership(existing, event)
         event = await preserveObservedBookingConfirmation(existing, event)
-        if (!calendarProjectionMatches(existing, event, customerIdentity)) {
-          await updateCalendarEventFromIntent({ event, calendarId, accessToken, customerIdentity })
+        if (!calendarProjectionMatches(existing, event, groupFields)) {
+          await updateCalendarEventFromIntent({ event, calendarId, accessToken, groupFields })
           await prisma.bookingCalendarEvent.update({
             where: { eventId: event.eventId },
             data: { lastVerifiedAt: new Date(), lastErrorCode: null },
@@ -321,7 +338,7 @@ export async function syncCalendarEventIntent(input: {
       if (existing) {
         assertCalendarEventOwnership(existing, event)
         event = await preserveObservedBookingConfirmation(existing, event)
-        await updateCalendarEventFromIntent({ event, calendarId, accessToken, customerIdentity })
+        await updateCalendarEventFromIntent({ event, calendarId, accessToken, groupFields })
       } else {
         await createCalendarEvent({
           calendarId,
@@ -334,7 +351,7 @@ export async function syncCalendarEventIntent(input: {
           colorId: event.colorId,
           accessToken,
           bookingGroupId: event.bookingGroupId,
-          ...customerIdentity,
+          ...groupFields,
           notionTaskType: event.notionTaskType === "本予約" ? "本予約" : "仮押さえ",
           transparency: event.transparency === "opaque" ? "opaque" : event.transparency === "transparent" ? "transparent" : undefined,
         })
@@ -361,7 +378,7 @@ export async function syncCalendarEventIntent(input: {
       colorId: event.colorId,
       accessToken,
       bookingGroupId: event.bookingGroupId,
-      ...customerIdentity,
+      ...groupFields,
       notionTaskType: event.notionTaskType === "本予約" ? "本予約" : "仮押さえ",
       transparency: event.transparency === "opaque" ? "opaque" : event.transparency === "transparent" ? "transparent" : undefined,
     })

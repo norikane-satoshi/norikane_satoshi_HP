@@ -41,6 +41,7 @@ vi.mock("@/lib/prisma", () => ({
 
 import {
   BOOKING_CALENDAR_EVENT_STATUS,
+  bookingNotionContext,
   buildRequestedDateCalendarEventIntents,
   cancelBookingGroupCalendarEvents,
   continueBookingGroupCalendarReplacement,
@@ -188,7 +189,7 @@ describe("booking calendar event lifecycle", () => {
       start: oldHold.startValue, end: oldHold.endValue, dateOnly: true,
       summary: "案件 / Client（立ち会い）", description: oldHold.description,
       colorId: oldHold.colorId, notionTaskType: "本予約", transparency: "opaque",
-      privateProperties: { customer_name: "Client", customer_company: "Studio", notion_task_type: "本予約" },
+      privateProperties: { customer_name: "Client", customer_company: "Studio", notion_task_type: "本予約", notion_context: "オフィス" },
     })
     const result = await syncCalendarEventIntent({
       event: oldHold, calendarId: "calendar_1", accessToken: "token", verifyConfirmed: true,
@@ -286,7 +287,7 @@ describe("booking calendar event lifecycle", () => {
     }))
   })
 
-  it("repairs missing customer metadata and accepts the repaired confirmed title", async () => {
+  it("repairs missing customer and 文脈 metadata and accepts the repaired confirmed title", async () => {
     const confirmed = event({
       status: BOOKING_CALENDAR_EVENT_STATUS.confirmed,
       notionTaskType: "本予約",
@@ -300,9 +301,10 @@ describe("booking calendar event lifecycle", () => {
     }
     mocks.getCalendarEvent.mockResolvedValue(snapshot)
     expect((await syncCalendarEventIntent({ event: confirmed, calendarId: "calendar_1", accessToken: "token", verifyConfirmed: true })).action).toBe("updated")
+    expect(mocks.updateCalendarEvent).toHaveBeenCalledWith(expect.objectContaining({ notionContext: "オフィス" }))
     mocks.updateCalendarEvent.mockClear()
     mocks.getCalendarEvent.mockResolvedValue({
-      ...snapshot, privateProperties: { customer_name: "Client", customer_company: "Studio" },
+      ...snapshot, privateProperties: { customer_name: "Client", customer_company: "Studio", notion_context: "オフィス" },
     })
     expect((await syncCalendarEventIntent({ event: confirmed, calendarId: "calendar_1", accessToken: "token", verifyConfirmed: true })).action).toBe("verified")
     expect(mocks.updateCalendarEvent).not.toHaveBeenCalled()
@@ -482,5 +484,14 @@ describe("booking calendar event lifecycle", () => {
       ["2026-10-15", "2026-10-16", "【仮キープ】案件 / 氏名（QC）"],
     ])
     expect(new Set(intents.map((intent) => intent.eventId)).size).toBe(6)
+  })
+})
+
+describe("bookingNotionContext", () => {
+  it("places a meeting at home, work at the client's place out, and other work at the studio", () => {
+    expect(bookingNotionContext("【仮キープ】【打ち合わせ】MV（Zoom） / 山田", null)).toBe("ホーム")
+    expect(bookingNotionContext("【仮キープ】MV / 山田", "依頼内容: MV\n作業場所/立ち会い: 先方の場所で")).toBe("外出")
+    expect(bookingNotionContext("【仮キープ】MV / 山田", "作業場所/立ち会い: オンライン")).toBe("オフィス")
+    expect(bookingNotionContext("【仮キープ】MV / 山田", "補足: 先方の都合で調整")).toBe("オフィス")
   })
 })

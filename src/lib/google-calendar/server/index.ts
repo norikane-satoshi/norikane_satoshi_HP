@@ -48,6 +48,8 @@ export type CalendarEventWriteInput = {
   bookingGroupId?: string
   customerName?: string
   customerCompany?: string
+  /** IB_仕事's 文脈 for the booking; cc-notion copies it onto the row. */
+  notionContext?: string
   notionTaskType?: "仮押さえ" | "本予約"
   dateOnly?: boolean
   transparency?: "opaque" | "transparent"
@@ -67,6 +69,7 @@ export type CalendarEventUpdateInput = {
   bookingGroupId?: string
   customerName?: string
   customerCompany?: string
+  notionContext?: string
   transparency?: "opaque" | "transparent"
   bufferBeforeHours?: number | null
   bufferAfterHours?: number | null
@@ -444,6 +447,7 @@ export async function createCalendarEvent(input: CalendarEventWriteInput): Promi
             ...(input.notionTaskType ? { notion_task_type: input.notionTaskType } : {}),
             ...(input.customerName !== undefined ? { customer_name: input.customerName } : {}),
             ...(input.customerCompany !== undefined ? { customer_company: input.customerCompany } : {}),
+            ...(input.notionContext ? { notion_context: input.notionContext } : {}),
           },
         },
       },
@@ -593,6 +597,7 @@ export async function updateCalendarEvent(input: CalendarEventUpdateInput): Prom
   }
   if (input.customerName !== undefined) privateProperties.customer_name = input.customerName
   if (input.customerCompany !== undefined) privateProperties.customer_company = input.customerCompany
+  if (input.notionContext) privateProperties.notion_context = input.notionContext
   if (Number.isFinite(input.bufferBeforeHours)) {
     privateProperties.bufferBeforeHours = String(input.bufferBeforeHours)
   }

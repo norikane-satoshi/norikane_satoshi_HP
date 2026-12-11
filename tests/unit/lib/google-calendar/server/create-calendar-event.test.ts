@@ -124,13 +124,13 @@ describe("createCalendarEvent", () => {
     const summary = `【仮キープ】案件 / Client${candidate}（仕込み）`
     await createCalendarEvent({
       ...baseInput, summary, bookingGroupId: "group_1", notionTaskType,
-      customerName: "Client", customerCompany: "Studio",
+      customerName: "Client", customerCompany: "Studio", notionContext: "オフィス",
     })
     expect(mocks.insert.mock.calls[0][0].requestBody).toMatchObject({
       summary: notionTaskType === "本予約" ? "案件 / Client（仕込み）" : summary,
       extendedProperties: { private: {
         source: "hp-booking", booking_group_id: "group_1", notion_task_type: notionTaskType,
-        customer_name: "Client", customer_company: "Studio",
+        customer_name: "Client", customer_company: "Studio", notion_context: "オフィス",
       } },
     })
   })
@@ -139,12 +139,12 @@ describe("createCalendarEvent", () => {
     await updateCalendarEvent({
       ...baseInput, eventId: "existing", bookingGroupId: "group_1", notionTaskType: "本予約",
       summary: "【仮キープ】案件 / Client（候補 2/2）（QC）",
-      customerName: "Client", customerCompany: "",
+      customerName: "Client", customerCompany: "", notionContext: "外出",
     })
     expect(mocks.patch.mock.calls[0][0]).toMatchObject({
       eventId: "existing", requestBody: {
         summary: "案件 / Client（QC）",
-        extendedProperties: { private: { customer_name: "Client", customer_company: "" } },
+        extendedProperties: { private: { customer_name: "Client", customer_company: "", notion_context: "外出" } },
       },
     })
     expect(mocks.insert).not.toHaveBeenCalled()
