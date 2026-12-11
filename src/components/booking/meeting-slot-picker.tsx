@@ -13,26 +13,29 @@ import {
 type MeetingSlotPickerProps = {
   selected: MeetingSlot | null
   onSelect: (slot: MeetingSlot) => void
+  /** The customer's own meeting being changed: its current time stays offered. */
+  bookingGroupId?: string
 }
 
 type LoadState = { status: "loading" } | { status: "ready"; days: MeetingDay[] } | { status: "error" }
 
 /** Free 30-minute meeting slots: pick a day, then a time. Shared by the booking page and the chatbot. */
-export function MeetingSlotPicker({ selected, onSelect }: MeetingSlotPickerProps) {
+export function MeetingSlotPicker({ selected, onSelect, bookingGroupId }: MeetingSlotPickerProps) {
   const [load, setLoad] = useState<LoadState>({ status: "loading" })
   const [activeDate, setActiveDate] = useState<string | null>(null)
 
   const fetchDays = useCallback(async () => {
     setLoad({ status: "loading" })
     try {
-      const response = await fetch("/api/booking/meeting-slots", { cache: "no-store" })
+      const query = bookingGroupId ? `?bookingGroupId=${encodeURIComponent(bookingGroupId)}` : ""
+      const response = await fetch(`/api/booking/meeting-slots${query}`, { cache: "no-store" })
       if (!response.ok) throw new Error(`meeting slots ${response.status}`)
       const payload = (await response.json()) as { days?: MeetingDay[] }
       setLoad({ status: "ready", days: payload.days ?? [] })
     } catch {
       setLoad({ status: "error" })
     }
-  }, [])
+  }, [bookingGroupId])
 
   useEffect(() => {
     // Slots are read once when the picker opens.

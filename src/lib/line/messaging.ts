@@ -28,6 +28,12 @@ export function replyLineText(replyToken: string, text: string): Promise<LineSen
   return postLineMessage("reply", { replyToken, messages: [{ type: "text", text }] })
 }
 
+/** Opens the booking history inside LINE (signed in with LINE): the LIFF app forwards ?to=history. */
+export function lineBookingHistoryUrl(): string | null {
+  const liffUrl = process.env.NEXT_PUBLIC_LINE_LIFF_URL?.trim()
+  return liffUrl ? `${liffUrl}?to=history` : null
+}
+
 export function sendLineBookingReceipt(args: {
   lineUserId: string
   projectTitle: string
@@ -36,6 +42,7 @@ export function sendLineBookingReceipt(args: {
   meetingMethod?: string
 }): Promise<LineSendResult> {
   const meeting = Boolean(args.meetingMethod)
+  const historyUrl = lineBookingHistoryUrl()
   const text = [
     meeting ? "打ち合わせの申し込みを受け付けました。" : "日程相談を受け付けました。",
     "",
@@ -44,6 +51,7 @@ export function sendLineBookingReceipt(args: {
     ...(meeting ? [`方法: ${args.meetingMethod}`] : []),
     "",
     meeting ? "内容を確認し、オーナーから接続方法をご連絡します。" : "内容を確認し、オーナーから折り返しご連絡します。",
+    ...(historyUrl ? ["", `予約の確認・変更: ${historyUrl}`] : []),
   ].join("\n")
   return postLineMessage("push", { to: args.lineUserId, messages: [{ type: "text", text }] })
 }

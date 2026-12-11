@@ -15,12 +15,20 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }))
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }))
+vi.mock("@/lib/booking/server/calendar-free-busy/google-token-cache", () => ({
+  getCachedCalendarAccessToken: async () => ({ token: "token" }),
+}))
+vi.mock("@/lib/google-calendar/server", () => ({
+  CALENDAR_TOKEN_USER_ID: "calendar-owner",
+  getCalendarEvent: async () => ({ id: "group1", privateProperties: {}, notionTaskType: "仮押さえ" }),
+}))
 
 import { GET } from "@/app/api/booking/history/route"
 
 describe("GET /api/booking/history", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubEnv("GOOGLE_CALENDAR_BUSY_SOURCE_ID", "calendar_1")
     mocks.prisma.$transaction.mockImplementation((fn) => fn(mocks.prisma))
     mocks.prisma.user.findUnique.mockResolvedValue({ email: "satoshi@example.com", emailVerified: null })
   })
@@ -35,54 +43,55 @@ describe("GET /api/booking/history", () => {
     expect(mocks.prisma.bookingGroup.findMany).not.toHaveBeenCalled()
   })
 
-  it("returns the authenticated user's booking history", async () => {
+  it("returns the authenticated user's own bookings with their schedule and status", async () => {
     mocks.auth.mockResolvedValue({ user: { id: "user_1", email: "satoshi@example.com" } })
+    const base = {
+      contactName: "Satoshi",
+      companyName: null,
+      phone: null,
+      dueDate: null,
+      customerEmail: "satoshi@example.com",
+      originatedFrom: "web",
+      customer: { userId: "user_1" },
+      memo: null,
+      timeSlots: [],
+      calendarEvents: [],
+    }
     mocks.prisma.bookingGroup.findMany.mockResolvedValue([
       {
+        ...base,
         id: "group_1",
-        createdAt: new Date("2026-07-02T10:00:00.000Z"),
+        createdAt: new Date("2099-07-02T10:00:00.000Z"),
         status: "NEEDS_SCHEDULE",
         projectTitle: "Long consultation",
-        contactName: "Satoshi",
         companyName: "NCS",
         memo: "共有事項\n希望日: 7/10(金)、1日間",
-        customerEmail: "satoshi@example.com",
-        timeSlots: [],
         calendarEvents: [{
-          startValue: "2026-07-10",
-          endValue: "2026-07-11",
+          eventId: "group1",
+          startValue: "2099-07-10",
+          endValue: "2099-07-11",
           dateOnly: true,
+          summary: "【仮キープ】Long consultation / Satoshi",
+          colorId: "4",
+          notionTaskType: "仮押さえ",
+          transparency: "transparent",
           status: "CONFIRMED",
         }],
       },
       {
+        ...base,
         id: "group_2",
-        createdAt: new Date("2026-07-02T11:00:00.000Z"),
+        createdAt: new Date("2099-07-02T11:00:00.000Z"),
         status: "CONFIRMED",
-        projectTitle: "Confirmed booking",
-        contactName: "Satoshi",
-        companyName: null,
-        memo: null,
-        customerEmail: "satoshi@example.com",
-        timeSlots: [{ startTime: new Date("2026-07-12T01:00:00.000Z") }],
-        calendarEvents: [],
+        projectTitle: "Timed booking",
+        timeSlots: [{ id: "slot_2", startTime: new Date("2099-07-12T01:00:00.000Z"), endTime: new Date("2099-07-12T03:00:00.000Z"), status: "CONFIRMED" }],
       },
-      ...[
-        ["PENDING_GCAL", "連携中"],
-        ["FAILED", "要確認"],
-        ["CANCELLED", "キャンセル"],
-        ["CUSTOM", "CUSTOM"],
-      ].map(([status], index) => ({
+      ...["PENDING_GCAL", "FAILED", "CANCELLED"].map((status, index) => ({
+        ...base,
         id: `group_${index + 3}`,
-        createdAt: new Date(`2026-07-${String(index + 3).padStart(2, "0")}T10:00:00.000Z`),
+        createdAt: new Date("2099-07-03T10:00:00.000Z"),
         status,
         projectTitle: status,
-        contactName: "Satoshi",
-        companyName: null,
-        memo: index === 0 ? "希望日:   " : null,
-        customerEmail: null,
-        timeSlots: [],
-        calendarEvents: [],
       })),
     ])
 
@@ -94,24 +103,14 @@ describe("GET /api/booking/history", () => {
       where: { customer: { userId: "user_1" } },
     }))
     expect(body.bookings.slice(0, 2)).toMatchObject([
-      {
-        id: "group_1",
-        statusLabel: "受付済み",
-        requestedDates: ["2026-07-10"],
-      },
-      {
-        id: "group_2",
-        statusLabel: "日程確定",
-        requestedDates: ["2026-07-12"],
-      },
+      { id: "group_1", statusLabel: "仮押さえ中", scheduleLabel: "2099/07/10(金)", memo: "共有事項", canChange: true, canCancel: true },
+      { id: "group_2", statusLabel: "受付済み", schedule: { kind: "timed" }, canChange: false },
     ])
     expect(body.bookings.slice(2).map((booking: { statusLabel: string }) => booking.statusLabel)).toEqual([
-      "連携中",
+      "手続き中",
       "要確認",
-      "キャンセル",
-      "CUSTOM",
+      "キャンセル済み",
     ])
-    expect(body.bookings.slice(2).every((booking: { requestedDates: string[] }) => booking.requestedDates.length === 0)).toBe(true)
   })
 })
 

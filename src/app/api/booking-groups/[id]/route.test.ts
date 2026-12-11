@@ -3,124 +3,80 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
-  findAccessibleBookingGroup: vi.fn(),
-  getCachedCalendarAccessToken: vi.fn(),
+  cancelCustomerBooking: vi.fn(),
+  changeCustomerBooking: vi.fn(),
   cancelBookingGroupCalendarEvents: vi.fn(),
-  replaceBookingGroupCalendarEventIntents: vi.fn(),
+  bookingGroupFindUnique: vi.fn(),
   bookingGroupDelete: vi.fn(),
+  isAdmin: vi.fn(),
 }))
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }))
-vi.mock("@/lib/auth/server/is-admin", () => ({ isAdmin: () => false }))
-vi.mock("@/lib/booking/server/edit-access", () => ({
-  findAccessibleBookingGroup: mocks.findAccessibleBookingGroup,
+vi.mock("@/lib/auth/server/is-admin", () => ({ isAdmin: mocks.isAdmin }))
+vi.mock("@/lib/booking/server/customer-booking", async (importOriginal) => ({
+  customerChangeSchema: (await importOriginal<typeof import("@/lib/booking/server/customer-booking")>()).customerChangeSchema,
+  cancelCustomerBooking: mocks.cancelCustomerBooking,
+  changeCustomerBooking: mocks.changeCustomerBooking,
+}))
+vi.mock("@/lib/booking/server/calendar-event-lifecycle", () => ({
+  cancelBookingGroupCalendarEvents: mocks.cancelBookingGroupCalendarEvents,
 }))
 vi.mock("@/lib/booking/server/calendar-free-busy/google-token-cache", () => ({
-  getCachedCalendarAccessToken: mocks.getCachedCalendarAccessToken,
+  getCachedCalendarAccessToken: async () => ({ token: "token" }),
 }))
-vi.mock("@/lib/booking/server/calendar-event-lifecycle", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@/lib/booking/server/calendar-event-lifecycle")>()
-  return {
-    ...original,
-    cancelBookingGroupCalendarEvents: mocks.cancelBookingGroupCalendarEvents,
-    replaceBookingGroupCalendarEventIntents: mocks.replaceBookingGroupCalendarEventIntents,
-  }
-})
 vi.mock("@/lib/google-calendar/server", () => ({ CALENDAR_TOKEN_USER_ID: "calendar-owner" }))
-vi.mock("@/lib/prisma", () => ({ prisma: { bookingGroup: { delete: mocks.bookingGroupDelete } } }))
+vi.mock("@/lib/prisma", () => ({
+  prisma: { bookingGroup: { findUnique: mocks.bookingGroupFindUnique, delete: mocks.bookingGroupDelete } },
+}))
 
 import { DELETE, PATCH } from "./route"
 
-function group() {
-  return {
-    bookingGroupId: "group_1",
-    scope: "owner",
-    details: {
-      projectTitle: "Project",
-      contactName: "Client",
-      customerEmail: "client@example.com",
-      phone: null,
-      companyName: null,
-      memo: null,
-      dueDate: null,
-      teamId: null,
-      customerUserId: "user_1",
-      status: "NEEDS_SCHEDULE",
-    },
-    timeSlots: [],
-  }
-}
-
 const context = { params: Promise.resolve({ id: "group_1" }) }
+const change = {
+  details: { projectTitle: "Project", contactName: "Client", companyName: "", phone: "", memo: "" },
+  requestedDates: ["2099-11-01"],
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubEnv("GOOGLE_CALENDAR_BUSY_SOURCE_ID", "calendar_1")
   mocks.auth.mockResolvedValue({ user: { id: "user_1", email: "client@example.com" } })
-  mocks.findAccessibleBookingGroup.mockResolvedValue(group())
-  mocks.getCachedCalendarAccessToken.mockResolvedValue({ token: "token" })
-  mocks.cancelBookingGroupCalendarEvents.mockResolvedValue({ complete: true, results: [] })
-  mocks.replaceBookingGroupCalendarEventIntents.mockResolvedValue({
-    complete: true,
-    upsertResults: [],
-    deleteResults: [],
-  })
-  mocks.bookingGroupDelete.mockResolvedValue({})
+  mocks.isAdmin.mockReturnValue(false)
+  mocks.cancelCustomerBooking.mockResolvedValue({ status: 200, body: { status: "ok" } })
+  mocks.changeCustomerBooking.mockResolvedValue({ status: 200, body: { status: "ok" } })
 })
 
 describe("/api/booking-groups/[id]", () => {
-  it("cancels every calendar event through the group lifecycle", async () => {
-    const response = await DELETE(
-      new NextRequest("http://localhost/api/booking-groups/group_1", { method: "DELETE" }),
-      context,
-    )
+  it("cancels as the signed-in customer", async () => {
+    const response = await DELETE(new NextRequest("http://localhost/api/booking-groups/group_1", { method: "DELETE" }), context)
     expect(response.status).toBe(200)
-    expect(mocks.cancelBookingGroupCalendarEvents).toHaveBeenCalledWith({
-      bookingGroupId: "group_1",
-      calendarId: "calendar_1",
-      accessToken: "token",
-    })
+    expect(mocks.cancelCustomerBooking).toHaveBeenCalledWith({ bookingGroupId: "group_1", userId: "user_1", isAdmin: false })
   })
 
-  it("returns a durable pending response when any deletion must be retried", async () => {
-    mocks.cancelBookingGroupCalendarEvents.mockResolvedValue({ complete: false, results: [] })
-    const response = await DELETE(
-      new NextRequest("http://localhost/api/booking-groups/group_1", { method: "DELETE" }),
-      context,
-    )
+  it("keeps a retry hint while the calendar still has to catch up", async () => {
+    mocks.cancelCustomerBooking.mockResolvedValue({ status: 202, body: { status: "pending_reconcile" } })
+    const response = await DELETE(new NextRequest("http://localhost/api/booking-groups/group_1", { method: "DELETE" }), context)
     expect(response.status).toBe(202)
     expect(response.headers.get("Retry-After")).toBe("60")
-    await expect(response.json()).resolves.toMatchObject({ status: "pending_reconcile" })
   })
 
-  it("replaces arbitrary requested dates without filling an unrequested gap", async () => {
-    const response = await PATCH(
-      new NextRequest("http://localhost/api/booking-groups/group_1", {
-        method: "PATCH",
-        body: JSON.stringify({ requestedDates: ["2026-11-01", "2026-11-03", "2026-11-04"] }),
-      }),
-      context,
-    )
-    expect(response.status).toBe(200)
-    const call = mocks.replaceBookingGroupCalendarEventIntents.mock.calls[0]?.[0]
-    expect(call.intents.map((intent: { eventId: string; startValue: string; endValue: string }) => ({
-      id: intent.eventId,
-      start: intent.startValue,
-      end: intent.endValue,
-    }))).toEqual([
-      { id: "group1", start: "2026-11-01", end: "2026-11-02" },
-      { id: "group120261103", start: "2026-11-03", end: "2026-11-04" },
-      { id: "group120261104", start: "2026-11-04", end: "2026-11-05" },
-    ])
+  it("passes a valid change through and rejects a malformed one", async () => {
+    const ok = await PATCH(new NextRequest("http://localhost/api/booking-groups/group_1", { method: "PATCH", body: JSON.stringify(change) }), context)
+    expect(ok.status).toBe(200)
+    expect(mocks.changeCustomerBooking).toHaveBeenCalledWith({ bookingGroupId: "group_1", userId: "user_1", isAdmin: false, change })
+
+    const bad = await PATCH(new NextRequest("http://localhost/api/booking-groups/group_1", { method: "PATCH", body: JSON.stringify({ requestedDates: ["2099-11-01"] }) }), context)
+    expect(bad.status).toBe(400)
   })
 
-  it("does not expose another user's booking group", async () => {
-    mocks.findAccessibleBookingGroup.mockResolvedValue(null)
-    const response = await DELETE(
-      new NextRequest("http://localhost/api/booking-groups/group_1", { method: "DELETE" }),
-      context,
-    )
-    expect(response.status).toBe(404)
-    expect(mocks.cancelBookingGroupCalendarEvents).not.toHaveBeenCalled()
+  it("asks to sign in and keeps hard deletion to the owner", async () => {
+    const hard = await DELETE(new NextRequest("http://localhost/api/booking-groups/group_1?mode=hard", { method: "DELETE" }), context)
+    expect(hard.status).toBe(403)
+    expect(mocks.bookingGroupDelete).not.toHaveBeenCalled()
+
+    mocks.auth.mockResolvedValue(null)
+    const anonymous = await DELETE(new NextRequest("http://localhost/api/booking-groups/group_1", { method: "DELETE" }), context)
+    expect(anonymous.status).toBe(401)
+    expect(mocks.cancelCustomerBooking).not.toHaveBeenCalled()
   })
 })

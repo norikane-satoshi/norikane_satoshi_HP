@@ -3,7 +3,9 @@ import Link from "next/link"
 import { redirect } from "next/navigation"
 
 import { auth } from "@/auth"
-import { listBookingHistoryForUser, type BookingHistoryItem } from "@/lib/booking/server/history"
+import { BookingHistoryActions } from "@/components/booking/booking-history-actions"
+import type { BookingView } from "@/lib/booking/server/customer-booking"
+import { listBookingHistoryForUser } from "@/lib/booking/server/history"
 
 export const dynamic = "force-dynamic"
 
@@ -26,7 +28,9 @@ function displayValue(value: string | null): string {
   return value?.trim() ? value.trim() : "-"
 }
 
-function BookingHistoryCard({ booking }: { booking: BookingHistoryItem }) {
+const scheduleHeading = { meeting: "打ち合わせ", dates: "希望日", timed: "日時" } as const
+
+function BookingHistoryCard({ booking }: { booking: BookingView }) {
   return (
     <article className="booking-history__card glass-card-sm">
       <div className="booking-history__card-head">
@@ -38,8 +42,8 @@ function BookingHistoryCard({ booking }: { booking: BookingHistoryItem }) {
       </div>
       <dl className="booking-history__details">
         <div className="booking-history__row">
-          <dt>希望日一覧</dt>
-          <dd>{booking.requestedDates.length > 0 ? booking.requestedDates.join(" / ") : "-"}</dd>
+          <dt>{scheduleHeading[booking.schedule.kind]}</dt>
+          <dd>{booking.scheduleLabel}</dd>
         </div>
         <div className="booking-history__row">
           <dt>氏名</dt>
@@ -54,6 +58,8 @@ function BookingHistoryCard({ booking }: { booking: BookingHistoryItem }) {
           <dd>{displayValue(booking.memo)}</dd>
         </div>
       </dl>
+      {booking.note ? <p className="booking-history__note">{booking.note}</p> : null}
+      <BookingHistoryActions bookingGroupId={booking.id} canChange={booking.canChange} canCancel={booking.canCancel} />
     </article>
   )
 }

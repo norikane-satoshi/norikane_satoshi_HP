@@ -6,6 +6,8 @@ type BookingDoneProps = {
   requestedDateSelection?: BookingDateSelection | null
   entryPoint?: "web" | "line_liff"
   meetingMethod?: string
+  /** A change made from the booking history, not a new booking. */
+  changed?: boolean
 }
 
 function formatSlot(slot: BookingSlot): string {
@@ -34,17 +36,22 @@ export function BookingDone({
   requestedDateSelection = null,
   entryPoint = "web",
   meetingMethod = "",
+  changed = false,
 }: BookingDoneProps) {
   const meetingSlot = meetingMethod ? selectedSlots[0] : undefined
-  const receiptText = `${
-    entryPoint === "line_liff" ? "公式LINEに受付のお知らせを送ります。" : "確認メールをお送りしました。"
-  }内容を確認後、${meetingSlot ? "接続方法を" : "直接"}ご連絡します。`
+  const receiptText = changed
+    ? "変更内容を確認後、直接ご連絡します。"
+    : `${
+        entryPoint === "line_liff" ? "公式LINEに受付のお知らせを送ります。" : "確認メールをお送りしました。"
+      }内容を確認後、${meetingSlot ? "接続方法を" : "直接"}ご連絡します。`
 
   return (
     <div className="booking-done glass-card-sm">
       {/* Headings keep Japanese words whole (keep-all), so the longer meeting title gets explicit break points. */}
       <h2 className="booking-done__title">
-        {meetingSlot ? (
+        {changed ? (
+          "変更を受け付けました"
+        ) : meetingSlot ? (
           <>
             打ち合わせの<wbr />申し込みを<wbr />受け付けました
           </>

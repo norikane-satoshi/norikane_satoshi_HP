@@ -360,6 +360,8 @@ export async function listMeetingCalendarBlocks(
   timeMin: string,
   timeMax: string,
   accessToken: string,
+  /** A customer's own booking being changed, so its current time stays choosable. */
+  excludeEventIds: ReadonlySet<string> = new Set(),
 ): Promise<{ busy: CalendarBusySlot[]; meetings: CalendarBusySlot[] }> {
   const oauth2Client = createCalendarOAuthClient()
   oauth2Client.setCredentials({ access_token: accessToken })
@@ -381,6 +383,7 @@ export async function listMeetingCalendarBlocks(
     })
 
     for (const event of response.data.items ?? []) {
+      if (event.id && excludeEventIds.has(event.id)) continue
       const start = event.start?.dateTime ?? toJstMidnightIso(event.start?.date)
       const end = event.end?.dateTime ?? toJstMidnightIso(event.end?.date)
       if (!start || !end) continue

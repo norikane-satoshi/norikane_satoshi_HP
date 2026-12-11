@@ -93,6 +93,7 @@ export type BookingApiErrorCode =
   | "invalid_request"
   | "calendar_unavailable"
   | "meeting_slot_unavailable"
+  | "booking_not_changeable"
   | "unknown"
 
 export function mapErrorCodeToJa(code: string | null | undefined): string {
@@ -102,6 +103,7 @@ export function mapErrorCodeToJa(code: string | null | undefined): string {
     invalid_request: "入力内容に不備があります",
     calendar_unavailable: "カレンダー連携に一時的な問題が発生しています。時間をおいて再度お試しください",
     meeting_slot_unavailable: "その時間は先に埋まりました。別の時間を選んでください",
+    booking_not_changeable: "この予約はここでは変更できません。則兼まで直接ご連絡ください",
     unknown: "予約申込で予期せぬエラーが発生しました",
   } satisfies Record<BookingApiErrorCode, string>
 

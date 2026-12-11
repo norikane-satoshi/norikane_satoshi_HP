@@ -23,6 +23,14 @@ import {
   type BookingStep,
 } from "@/lib/booking/domain/form-schema"
 
+/** A booking the customer is changing from their booking history: the screens start filled in and save as a change. */
+export type BookingChange = {
+  bookingGroupId: string
+  formData: BookingFormData
+  selectedSlots: BookingSlot[]
+  requestedDateSelection: BookingDateSelection | null
+}
+
 type BookingSectionProps = {
   userId: string
   userEmail: string
@@ -33,6 +41,7 @@ type BookingSectionProps = {
   initialRange?: { start: string; end: string }
   monthSkeleton?: ReactNode
   entryPoint?: "web" | "line_liff"
+  change?: BookingChange
 }
 
 type TeamOption = {
@@ -92,14 +101,15 @@ export function BookingSection({
   initialRange,
   monthSkeleton,
   entryPoint = "web",
+  change,
 }: BookingSectionProps) {
   const defaultFormData = useMemo(() => createDefaultBookingFormData(userEmail), [userEmail])
-  const [step, setStep] = useState<BookingStep>("calendar")
+  const [step, setStep] = useState<BookingStep>(change ? "form" : "calendar")
   const [outgoingStep, setOutgoingStep] = useState<BookingStep | null>(null)
   const [transitionDirection, setTransitionDirection] = useState<StepTransitionDirection>("forward")
-  const [formData, setFormData] = useState<BookingFormData>(defaultFormData)
-  const [selectedSlots, setSelectedSlots] = useState<BookingSlot[]>([])
-  const [requestedDateSelection, setRequestedDateSelection] = useState<BookingDateSelection | null>(null)
+  const [formData, setFormData] = useState<BookingFormData>(change?.formData ?? defaultFormData)
+  const [selectedSlots, setSelectedSlots] = useState<BookingSlot[]>(change?.selectedSlots ?? [])
+  const [requestedDateSelection, setRequestedDateSelection] = useState<BookingDateSelection | null>(change?.requestedDateSelection ?? null)
   const [formValid, setFormValid] = useState(false)
   const [localDraftAvailable, setLocalDraftAvailable] = useState(false)
   const [draftHydrated, setDraftHydrated] = useState(false)
@@ -112,8 +122,9 @@ export function BookingSection({
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null)
   const [remoteRefreshRequestKey, setRemoteRefreshRequestKey] = useState(getInitialRemoteRefreshRequestKey)
   const [calendarCode, setCalendarCode] = useState<string | null>(null)
-  const sessionEmailReadOnly = entryPoint !== "line_liff" || userEmail.trim() !== ""
-  const sessionEmailOptional = entryPoint === "line_liff" && userEmail.trim() === ""
+  // A change keeps the booking's email as it was; it is shown, not edited.
+  const sessionEmailReadOnly = Boolean(change) || entryPoint !== "line_liff" || userEmail.trim() !== ""
+  const sessionEmailOptional = !change && entryPoint === "line_liff" && userEmail.trim() === ""
   const teamMemberUserIds = useMemo(() => {
     return teams.find((team) => team.id === selectedTeamId)?.members.map((member) => member.userId) ?? [userId]
   }, [selectedTeamId, teams, userId])
@@ -153,20 +164,22 @@ export function BookingSection({
   )
 
   useEffect(() => {
-    const initialStep = getOpeningStep()
-    // Initial state comes from URL/local storage after client hydration.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setStep(initialStep)
-
-    const sessionDraft = loadDraft(userId, "session")
-    if (sessionDraft) applyDraft(sessionDraft, false, initialStep === "form" || initialStep === "confirm")
-    setLocalDraftAvailable(!sessionDraft && hasDraft(userId))
-    setDraftHydrated(true)
-
     const handlePopState = () => setStep(getStepFromUrl())
     window.addEventListener("popstate", handlePopState)
+    // A change starts from the booking itself, not from a saved draft.
+    if (!change) {
+      const initialStep = getOpeningStep()
+      // Initial state comes from URL/local storage after client hydration.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setStep(initialStep)
+
+      const sessionDraft = loadDraft(userId, "session")
+      if (sessionDraft) applyDraft(sessionDraft, false, initialStep === "form" || initialStep === "confirm")
+      setLocalDraftAvailable(!sessionDraft && hasDraft(userId))
+      setDraftHydrated(true)
+    }
     return () => window.removeEventListener("popstate", handlePopState)
-  }, [applyDraft, userId])
+  }, [applyDraft, change, userId])
 
   useEffect(() => {
     if (!draftHydrated) return
@@ -256,16 +269,21 @@ export function BookingSection({
 
   const handleFormChange = useCallback((next: Partial<BookingFormData>) => {
     setFormData((current) => {
-      const sessionEmail = sessionEmailReadOnly ? userEmail : next.sessionEmail ?? current.sessionEmail
+      const sessionEmail = change ? current.sessionEmail : sessionEmailReadOnly ? userEmail : next.sessionEmail ?? current.sessionEmail
       return mergeBookingFormData(current, next, sessionEmail)
     })
-  }, [sessionEmailReadOnly, userEmail])
+  }, [change, sessionEmailReadOnly, userEmail])
 
   const handleSubmitBooking = async () => {
     if ((selectedSlots.length === 0 && !requestedDateSelection) || submitting) return
 
     setSubmitting(true)
     setSubmitError(null)
+
+    if (change) {
+      await submitChange(change.bookingGroupId)
+      return
+    }
 
     try {
       const response = await fetch("/api/booking", {
@@ -292,6 +310,37 @@ export function BookingSection({
         return
       }
 
+      setSubmitError(mapErrorCodeToJa(payload.error))
+    } catch {
+      setSubmitError(mapErrorCodeToJa("unknown"))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function submitChange(bookingGroupId: string) {
+    try {
+      const response = await fetch(`/api/booking-groups/${bookingGroupId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          details: {
+            projectTitle: formData.projectTitle,
+            contactName: formData.contactName,
+            companyName: formData.companyName,
+            phone: formData.phone,
+            memo: formData.memo,
+          },
+          ...(formData.meetingMethod && selectedSlots[0]
+            ? { meeting: { ...selectedSlots[0], method: formData.meetingMethod } }
+            : { requestedDates: requestedDateSelection?.dates ?? [] }),
+        }),
+      })
+      const payload = (await response.json().catch(() => ({}))) as { error?: string }
+      if (response.ok) {
+        goToStep("done")
+        return
+      }
       setSubmitError(mapErrorCodeToJa(payload.error))
     } catch {
       setSubmitError(mapErrorCodeToJa("unknown"))
@@ -335,20 +384,22 @@ export function BookingSection({
         aria-hidden={outgoingStep === "calendar" ? "true" : undefined}
         onAnimationEnd={handlePaneAnimationEnd("calendar")}
       >
-        <div className="booking-kind-switch" role="group" aria-label="申し込みの種類">
-          <button type="button" aria-pressed={!meeting} onClick={() => handleKindChange(false)}>
-            作業の日程を相談
-          </button>
-          <button type="button" aria-pressed={meeting} onClick={() => handleKindChange(true)}>
-            打ち合わせだけ（30分）
-          </button>
-        </div>
+        {change ? null : (
+          <div className="booking-kind-switch" role="group" aria-label="申し込みの種類">
+            <button type="button" aria-pressed={!meeting} onClick={() => handleKindChange(false)}>
+              作業の日程を相談
+            </button>
+            <button type="button" aria-pressed={meeting} onClick={() => handleKindChange(true)}>
+              打ち合わせだけ（30分）
+            </button>
+          </div>
+        )}
         {meeting ? (
           <div className="booking-meeting">
             <p className="meeting-picker__note">
               オンライン（Google Meet・Zoom）か電話で、30分お話しします。空いている時間だけを表示しています。
             </p>
-            <MeetingSlotPicker key={adjustRequestKey} selected={selectedSlots[0] ?? null} onSelect={(slot) => setSelectedSlots([slot])} />
+            <MeetingSlotPicker key={adjustRequestKey} bookingGroupId={change?.bookingGroupId} selected={selectedSlots[0] ?? null} onSelect={(slot) => setSelectedSlots([slot])} />
             <button
               className="glass-btn booking-meeting__next"
               type="button"
@@ -426,6 +477,7 @@ export function BookingSection({
           requestedDateSelection={requestedDateSelection}
           entryPoint={entryPoint}
           meetingMethod={formData.meetingMethod}
+          changed={Boolean(change)}
         />
       </div>
     </>
@@ -453,6 +505,7 @@ export function BookingSection({
         canGoNext={canGoNext}
         submitting={step === "confirm" && submitting}
         meeting={meeting}
+        change={Boolean(change)}
         onBack={() => goToStep(getPreviousStep(step))}
         onNext={() => {
           if (step === "confirm") {

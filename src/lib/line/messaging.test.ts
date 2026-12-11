@@ -35,8 +35,21 @@ describe("sendLineBookingReceipt", () => {
     expect(body.messages[0].text).toContain("希望日: 2099年6月10日")
   })
 
+  it("links the receipt to the booking history inside LINE", async () => {
+    process.env.LINE_MESSAGING_CHANNEL_ACCESS_TOKEN = "test-token"
+    process.env.NEXT_PUBLIC_LINE_LIFF_URL = "https://liff.line.me/123-abc"
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }))
+    vi.stubGlobal("fetch", fetchMock)
+
+    await sendLineBookingReceipt({ lineUserId: "Uline123", projectTitle: "MV", scheduleLabel: "2099/06/10(水)" })
+
+    const text = JSON.parse(fetchMock.mock.calls[0][1].body as string).messages[0].text
+    expect(text.split("\n").slice(-2)).toEqual(["", "予約の確認・変更: https://liff.line.me/123-abc?to=history"])
+  })
+
   it("words the receipt for a meeting-only booking", async () => {
     process.env.LINE_MESSAGING_CHANNEL_ACCESS_TOKEN = "test-token"
+    delete process.env.NEXT_PUBLIC_LINE_LIFF_URL
     const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }))
     vi.stubGlobal("fetch", fetchMock)
 

@@ -56,7 +56,8 @@ function nullable(value: string): string | null {
   return trimmed === "" ? null : trimmed
 }
 
-function createDescription(input: BookingApiInput): string {
+/** Calendar event description; also rebuilt when a customer changes the booking. */
+export function createDescription(input: BookingApiInput): string {
   const fields = [
     input.meetingMethod ? ["打ち合わせ", getScheduleLabel(input)] : ["候補日", getScheduleLabel(input)],
     ...(input.meetingMethod ? [["方法", input.meetingMethod]] : []),
@@ -71,7 +72,8 @@ function createDescription(input: BookingApiInput): string {
   return fields.join("\n")
 }
 
-function createSummary(input: BookingApiInput): string {
+/** Calendar event title; also rebuilt when a customer changes the booking. */
+export function createSummary(input: BookingApiInput): string {
   // 【打ち合わせ】 marks a meeting: it never locks the day (see isMeetingTitle).
   if (input.meetingMethod) return `【仮キープ】【打ち合わせ】${input.projectTitle}（${input.meetingMethod}） / ${input.contactName}`
   return `【仮キープ】${input.projectTitle} / ${input.contactName}`

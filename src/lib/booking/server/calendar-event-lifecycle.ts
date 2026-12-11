@@ -622,10 +622,14 @@ export async function continueBookingGroupCalendarReplacement(input: {
   })
   const complete = remaining === 0
   if (complete) {
+    // A booking with a time (a meeting) is held like a new one; a date request goes back to waiting for a schedule.
+    const timedSlots = await prisma.bookingTimeSlot.count({
+      where: { bookingGroupId: input.bookingGroupId, status: { not: "CANCELLED" } },
+    })
     await prisma.bookingGroup.update({
       where: { id: input.bookingGroupId },
       data: {
-        status: "NEEDS_SCHEDULE",
+        status: timedSlots > 0 ? "CONFIRMED" : "NEEDS_SCHEDULE",
         gcalEventId: desired[0]?.eventId ?? null,
         pendingExpiresAt: null,
       },

@@ -808,6 +808,49 @@ button.booking-form__slot-pill:focus-visible {
   color: var(--text-primary);
 }
 
+.booking-history__note,
+.booking-history__error,
+.booking-history__confirm p {
+  margin: 14px 0 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.booking-history__actions {
+  margin-top: 16px;
+  border-top: 1px solid var(--glass-border);
+  padding-top: 14px;
+}
+
+.booking-history__action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.booking-history__actions > .booking-history__action-row:first-child {
+  margin-top: 0;
+}
+
+.booking-history__action {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--glass-border);
+  padding: 0 18px;
+  color: var(--text-primary);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.booking-history__action:disabled {
+  opacity: 0.5;
+}
+
 /* Work-day request or meeting-only booking, chosen above the calendar. */
 .booking-kind-switch {
   display: grid;

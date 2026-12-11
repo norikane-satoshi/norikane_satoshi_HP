@@ -2,6 +2,7 @@
 
 import { History } from "lucide-react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { signIn } from "next-auth/react"
 
@@ -36,6 +37,12 @@ type SessionPayload = {
 }
 
 const LIFF_ID = process.env.NEXT_PUBLIC_LINE_LIFF_ID ?? ""
+/** ?to=history (the LINE menu's 予約の確認 and the receipt link) goes on to the booking history after LINE login. */
+const HISTORY_TARGET = "history"
+
+function wantsHistory(): boolean {
+  return new URLSearchParams(window.location.search).get("to") === HISTORY_TARGET
+}
 const LIFF_INIT_TIMEOUT_MS = 8_000
 
 export function shouldStartLineProviderSignIn({
@@ -67,6 +74,7 @@ export function LiffBookingEntry({
   const [hpSession, setHpSession] = useState<SessionPayload | null>(initialSession ?? null)
   const [hpSessionLoaded, setHpSessionLoaded] = useState(false)
   const authStartedRef = useRef(false)
+  const router = useRouter()
 
   useEffect(() => {
     if (!LIFF_ID) return
@@ -141,9 +149,13 @@ export function LiffBookingEntry({
       })
     ) {
       authStartedRef.current = true
-      void signIn("line", { callbackUrl: "/line/booking" })
+      void signIn("line", { callbackUrl: wantsHistory() ? `/line/booking?to=${HISTORY_TARGET}` : "/line/booking" })
     }
   }, [hpSession?.user?.id, hpSessionLoaded, state])
+
+  useEffect(() => {
+    if (hpSessionLoaded && hpSession?.user?.id && wantsHistory()) router.replace("/booking/history")
+  }, [hpSession?.user?.id, hpSessionLoaded, router])
 
   return (
     <section className="hp-section-shell py-12 md:py-16">

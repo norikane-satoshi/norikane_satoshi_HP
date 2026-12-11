@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
     createMany: vi.fn(),
   },
   bookingGroup: { findUnique: vi.fn(), update: vi.fn() },
-  bookingTimeSlot: { updateMany: vi.fn() },
+  bookingTimeSlot: { updateMany: vi.fn(), count: vi.fn() },
   transaction: vi.fn(),
 }))
 
@@ -79,6 +79,7 @@ beforeEach(() => {
   mocks.bookingGroup.update.mockResolvedValue({})
   mocks.bookingGroup.findUnique.mockResolvedValue({ contactName: "Client", companyName: "Studio" })
   mocks.bookingTimeSlot.updateMany.mockResolvedValue({ count: 0 })
+  mocks.bookingTimeSlot.count.mockResolvedValue(0)
   mocks.bookingCalendarEvent.count.mockResolvedValue(0)
   mocks.createCalendarEvent.mockResolvedValue({ id: "group1" })
   mocks.deleteCalendarEventWithAccessToken.mockResolvedValue(undefined)
