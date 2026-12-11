@@ -3,12 +3,24 @@ import { describe, expect, it } from "vitest"
 import {
   buildMeetingDays,
   formatMeetingSlot,
+  isHomePrepWork,
   isMeetingTitle,
   isOfferedMeetingSlot,
 } from "@/lib/booking/domain/meeting"
 
 const NOW = new Date("2026-12-11T10:00:00+09:00")
 const at = (dateKey: string, time: string) => new Date(`${dateKey}T${time}:00+09:00`).toISOString()
+
+describe("isHomePrepWork", () => {
+  it.each([
+    ["アケチコ！仕込み1", ["ホーム"], true],
+    ["G仕込み", ["ホーム", "集中（Flow）"], true],
+    ["G仕込み（TOHOスタジオ）", [], false],
+    ["カラーグレーディング", ["ホーム"], false],
+  ])("%s %j -> %s", (title, contexts, expected) => {
+    expect(isHomePrepWork(title, contexts)).toBe(expected)
+  })
+})
 
 describe("isMeetingTitle", () => {
   it.each([

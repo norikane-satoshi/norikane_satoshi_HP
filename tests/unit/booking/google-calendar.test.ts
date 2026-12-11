@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
-  query: vi.fn(),
   insert: vi.fn(),
   patch: vi.fn(),
   delete: vi.fn(),
@@ -29,7 +28,6 @@ vi.mock("googleapis", () => ({
       }),
     },
     calendar: vi.fn(() => ({
-      freebusy: { query: mocks.query },
       events: {
         delete: mocks.delete,
         insert: mocks.insert,
@@ -54,9 +52,8 @@ import {
   CalendarTokenRevokedError,
   exchangeCalendarCode,
   getCalendarAuthUrl,
-  getFreeBusy,
   listBusyEventsWithBuffer,
-  listMeetingEvents,
+  listMeetingCalendarBlocks,
   listTentativeHoldEvents,
   refreshCalendarAccessToken,
 } from "@/lib/google-calendar/server"
@@ -270,36 +267,46 @@ describe("google-calendar helpers", () => {
     await expect(listTentativeHoldEvents(...range)).resolves.toEqual([
       { start: "2026-12-15T10:00:00+09:00", end: "2026-12-15T18:00:00+09:00" },
     ])
-    await expect(listMeetingEvents(...range)).resolves.toEqual([
-      { start: "2026-12-14T10:00:00+09:00", end: "2026-12-14T10:30:00+09:00" },
-      { start: "2026-12-13T14:00:00+09:00", end: "2026-12-13T14:30:00+09:00" },
-    ])
+    await expect(listMeetingCalendarBlocks(...range)).resolves.toEqual({
+      busy: [{ start: "2026-12-15T10:00:00+09:00", end: "2026-12-15T18:00:00+09:00" }],
+      meetings: [
+        { start: "2026-12-14T10:00:00+09:00", end: "2026-12-14T10:30:00+09:00" },
+        { start: "2026-12-13T14:00:00+09:00", end: "2026-12-13T14:30:00+09:00" },
+      ],
+    })
   })
 
-  it("returns freebusy slots with complete start/end only", async () => {
-    mocks.query.mockResolvedValue({
+  it("leaves copies of IB_仕事 rows to the Notion reader when listing meeting blocks", async () => {
+    mocks.list.mockResolvedValue({
       data: {
-        calendars: {
-          calendar_1: {
-            busy: [
-              { start: "2026-06-10T01:00:00.000Z", end: "2026-06-10T02:00:00.000Z" },
-              { start: "2026-06-10T03:00:00.000Z" },
-            ],
+        items: [
+          {
+            summary: "仕込み（自宅）",
+            start: { dateTime: "2026-12-16T10:00:00+09:00" },
+            end: { dateTime: "2026-12-16T20:00:00+09:00" },
+            extendedProperties: { private: { notion_page_id: "page_1" } },
           },
-        },
+          {
+            summary: "通院",
+            start: { date: "2026-12-17" },
+            end: { date: "2026-12-18" },
+          },
+          {
+            summary: "メモ",
+            transparency: "transparent",
+            start: { date: "2026-12-18" },
+            end: { date: "2026-12-19" },
+          },
+        ],
       },
     })
 
     await expect(
-      getFreeBusy(
-        "calendar_1",
-        "2026-06-01T00:00:00.000Z",
-        "2026-06-30T00:00:00.000Z",
-        "access_token",
-      ),
-    ).resolves.toEqual([
-      { start: "2026-06-10T01:00:00.000Z", end: "2026-06-10T02:00:00.000Z" },
-    ])
+      listMeetingCalendarBlocks("calendar_1", "2026-12-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z", "access_token"),
+    ).resolves.toEqual({
+      busy: [{ start: "2026-12-16T15:00:00.000Z", end: "2026-12-17T15:00:00.000Z" }],
+      meetings: [],
+    })
   })
 
   it("maps missing oauth env and invalid_grant refresh errors", async () => {

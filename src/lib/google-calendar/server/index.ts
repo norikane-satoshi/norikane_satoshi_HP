@@ -218,31 +218,6 @@ function isGoogleInvalidGrantError(error: unknown): boolean {
   return values.some((value) => typeof value === "string" && value.includes("invalid_grant"))
 }
 
-export async function getFreeBusy(
-  calendarId: string,
-  timeMin: string,
-  timeMax: string,
-  accessToken: string,
-): Promise<CalendarBusySlot[]> {
-  const oauth2Client = createCalendarOAuthClient()
-  oauth2Client.setCredentials({ access_token: accessToken })
-
-  const calendar = google.calendar({ version: "v3", auth: oauth2Client })
-  const response = await calendar.freebusy.query({
-    requestBody: {
-      timeMin,
-      timeMax,
-      items: [{ id: calendarId }],
-    },
-  })
-
-  const busy = response.data.calendars?.[calendarId]?.busy ?? []
-  return busy.flatMap((slot) => {
-    if (!slot.start || !slot.end) return []
-    return [{ start: slot.start, end: slot.end }]
-  })
-}
-
 // 終日イベントは start.date / end.date しか持たない。日付文字列のまま返すと
 // 下流の new Date() が UTC 0:00 として解釈し、JST では 9 時間ずれた区間になる。
 // カレンダーの運用タイムゾーンである JST の 0:00 に正規化して返す。
@@ -305,7 +280,7 @@ export async function listBusyEventsWithBuffer(
       // IB_仕事 のミラーである終日イベントは、GCal 側からは仮押さえ（選択可）と
       // 本予約（NG）を区別できない。タスク種別を持つ Notion 経路を唯一の権威にする。
       if (isNotionMirroredAllDayEvent(event)) continue
-      // 打ち合わせは日を押さえない（listMeetingEvents で別に読む）。
+      // 打ち合わせは日を押さえない（listMeetingCalendarBlocks で別に読む）。
       if (isMeetingTitle(event.summary)) continue
       const start = event.start?.dateTime ?? toJstMidnightIso(event.start?.date)
       const end = event.end?.dateTime ?? toJstMidnightIso(event.end?.date)
@@ -374,18 +349,24 @@ export async function listTentativeHoldEvents(
   return slots
 }
 
-/** Timed meetings (titles starting with 【打ち合わせ】), for computing free meeting slots. */
-export async function listMeetingEvents(
+/**
+ * One read of the calendar for free meeting slots: timed meetings (titles starting with
+ * 【打ち合わせ】) and everything else that keeps a day from meetings. Copies of IB_仕事 rows
+ * (notion_page_id) are skipped because the Notion rows are read directly, so a home prep row
+ * frees its day for meetings through both paths.
+ */
+export async function listMeetingCalendarBlocks(
   calendarId: string,
   timeMin: string,
   timeMax: string,
   accessToken: string,
-): Promise<CalendarBusySlot[]> {
+): Promise<{ busy: CalendarBusySlot[]; meetings: CalendarBusySlot[] }> {
   const oauth2Client = createCalendarOAuthClient()
   oauth2Client.setCredentials({ access_token: accessToken })
 
   const calendar = google.calendar({ version: "v3", auth: oauth2Client })
-  const slots: CalendarBusySlot[] = []
+  const busy: CalendarBusySlot[] = []
+  const meetings: CalendarBusySlot[] = []
   let pageToken: string | undefined
 
   do {
@@ -400,17 +381,24 @@ export async function listMeetingEvents(
     })
 
     for (const event of response.data.items ?? []) {
-      if (!isMeetingTitle(event.summary)) continue
-      const start = event.start?.dateTime
-      const end = event.end?.dateTime
+      const start = event.start?.dateTime ?? toJstMidnightIso(event.start?.date)
+      const end = event.end?.dateTime ?? toJstMidnightIso(event.end?.date)
       if (!start || !end) continue
-      slots.push({ start, end })
+      if (isMeetingTitle(event.summary)) {
+        if (event.start?.dateTime) meetings.push({ start, end })
+        continue
+      }
+      const privateProperties = event.extendedProperties?.private
+      if (privateProperties?.notion_page_id) continue
+      const tentativeHold = privateProperties?.source === "hp-booking" && privateProperties.notion_task_type === "仮押さえ"
+      if (event.transparency === "transparent" && !tentativeHold) continue
+      busy.push({ start, end })
     }
 
     pageToken = response.data.nextPageToken ?? undefined
   } while (pageToken)
 
-  return slots
+  return { busy, meetings }
 }
 
 function createCalendarWriteClient(accessToken: string) {

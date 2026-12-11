@@ -1,4 +1,4 @@
-import { isMeetingTitle } from "@/lib/booking/domain/meeting"
+import { isHomePrepWork, isMeetingTitle } from "@/lib/booking/domain/meeting"
 import {
   getNotionClient,
   IB_WORK_DATA_SOURCE_ID,
@@ -11,6 +11,7 @@ import type {
 
 const SCHEDULED_AT_PROPERTY = "実施予定日"
 const TITLE_PROPERTY = "名前"
+const CONTEXT_PROPERTY = "文脈"
 const TASK_TYPE_PROPERTY = "タスク種別"
 const TENTATIVE_TASK_TYPE = "仮押さえ"
 const CACHE_TTL_MS = 120_000
@@ -94,9 +95,32 @@ export async function getNotionWorkTentativeDateKeys(args: {
     return []
   }
 
-  const results = await queryWorkSchedulePages(args.to)
+  return collectTentativeDateKeys(await queryWorkSchedulePages(args.to), fromKey, toKey)
+}
+
+/**
+ * What keeps a day from meetings: the same busy and 仮 days as for work bookings, except that
+ * home prep rows (文脈 ホーム and 仕込み in the name) are left out. Not cached: read once per picker.
+ */
+export async function getNotionMeetingBlocks(args: {
+  from: string
+  to: string
+}): Promise<{ busy: BusyInterval[]; tentativeDateKeys: string[] }> {
+  const from = new Date(args.from)
+  const to = new Date(args.to)
+  const rows = (await queryWorkSchedulePages(args.to)).filter((row) => !isHomePrepRow(row))
+  return {
+    busy: rows
+      .map(toBusyInterval)
+      .filter((interval): interval is BusyInterval => interval !== null)
+      .filter((interval) => overlaps(interval, from, to)),
+    tentativeDateKeys: collectTentativeDateKeys(rows, args.from.slice(0, 10), args.to.slice(0, 10)),
+  }
+}
+
+function collectTentativeDateKeys(rows: PageObjectResponse[], fromKey: string, toKey: string): string[] {
   const dateKeys = new Set<string>()
-  for (const row of results) {
+  for (const row of rows) {
     if (getTaskType(row) !== TENTATIVE_TASK_TYPE || isMeetingRow(row)) continue
     const property = row.properties[SCHEDULED_AT_PROPERTY]
     if (!property || property.type !== "date" || !property.date?.start) continue
@@ -174,10 +198,20 @@ function toBusyInterval(page: PageObjectResponse): BusyInterval | null {
   }
 }
 
-function isMeetingRow(page: PageObjectResponse): boolean {
+function getTitle(page: PageObjectResponse): string {
   const property = page.properties[TITLE_PROPERTY]
-  if (!property || property.type !== "title") return false
-  return isMeetingTitle(property.title.map((item) => item.plain_text).join(""))
+  if (!property || property.type !== "title") return ""
+  return property.title.map((item) => item.plain_text).join("")
+}
+
+function isMeetingRow(page: PageObjectResponse): boolean {
+  return isMeetingTitle(getTitle(page))
+}
+
+function isHomePrepRow(page: PageObjectResponse): boolean {
+  const property = page.properties[CONTEXT_PROPERTY]
+  const contexts = property?.type === "multi_select" ? property.multi_select.map((item) => item.name) : []
+  return isHomePrepWork(getTitle(page), contexts)
 }
 
 function getTaskType(page: PageObjectResponse): string | null {

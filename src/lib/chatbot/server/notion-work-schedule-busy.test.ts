@@ -12,15 +12,20 @@ vi.mock("@/lib/notion/server/client", () => ({
 
 import {
   clearNotionWorkScheduleBusyCacheForTests,
+  getNotionMeetingBlocks,
   getNotionWorkScheduleBusyIntervals,
   getNotionWorkTentativeDateKeys,
 } from "./notion-work-schedule-busy"
 
-function page(date: { start: string; end?: string | null }, taskType: string, title = "仕事") {
+function page(date: { start: string; end?: string | null }, taskType: string, title = "仕事", contexts: string[] = []) {
   return {
     object: "page",
     id: `${date.start}-${taskType}-${title}`,
     properties: {
+      文脈: {
+        type: "multi_select",
+        multi_select: contexts.map((name) => ({ name })),
+      },
       名前: {
         type: "title",
         title: [{ plain_text: title }],
@@ -99,6 +104,30 @@ describe("notion work schedule busy reader", () => {
 
     await expect(getNotionWorkScheduleBusyIntervals(range)).resolves.toEqual([])
     await expect(getNotionWorkTentativeDateKeys(range)).resolves.toEqual([])
+  })
+
+  it("keeps home prep (文脈 ホーム + 仕込み) as NG for work but leaves its day open for meetings", async () => {
+    mocks.query.mockResolvedValue({
+      results: [
+        page({ start: "2026-12-15T10:00:00.000+09:00", end: "2026-12-15T20:00:00.000+09:00" }, "本予約", "アケチコ！仕込み1", ["ホーム"]),
+        page({ start: "2026-12-16" }, "仮押さえ", "仕込み（自宅）", ["ホーム"]),
+        page({ start: "2026-12-17T10:00:00.000+09:00", end: "2026-12-17T11:00:00.000+09:00" }, "スケジュール", "来訪", ["ホーム"]),
+        page({ start: "2026-12-18T10:00:00.000+09:00", end: "2026-12-18T20:00:00.000+09:00" }, "本予約", "スタジオ仕込み"),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+    const range = { from: "2026-12-14T00:00:00.000+09:00", to: "2026-12-20T00:00:00.000+09:00" }
+
+    await expect(getNotionWorkScheduleBusyIntervals(range)).resolves.toHaveLength(3)
+    await expect(getNotionWorkTentativeDateKeys(range)).resolves.toEqual(["2026-12-16"])
+    await expect(getNotionMeetingBlocks(range)).resolves.toEqual({
+      busy: [
+        { start: "2026-12-17T01:00:00.000Z", end: "2026-12-17T02:00:00.000Z", source: "notion_work" },
+        { start: "2026-12-18T01:00:00.000Z", end: "2026-12-18T11:00:00.000Z", source: "notion_work" },
+      ],
+      tentativeDateKeys: [],
+    })
   })
 
   it("bounds distinct cached ranges and reclaims expired entries while retaining live results", async () => {

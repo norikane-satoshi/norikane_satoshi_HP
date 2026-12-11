@@ -5,7 +5,8 @@ import { formatBookingDate } from "@/lib/booking/domain/booking-display"
  *
  * A calendar entry is a meeting when its name starts with 【打ち合わせ】 (a leading 【仮キープ】 is
  * ignored). Meetings never lock a day for work bookings; they only fill their own time when free
- * meeting slots are computed. See the availability contract in AGENTS.md.
+ * meeting slots are computed. Home prep work (文脈 ホーム and 仕込み in the name) keeps its day from
+ * work bookings but not from meetings. See the availability contract in AGENTS.md.
  */
 export const MEETING_TITLE_MARK = "【打ち合わせ】"
 export const MEETING_METHODS = ["Google Meet", "Zoom", "電話"] as const
@@ -24,6 +25,11 @@ type Interval = { start: string; end: string }
 
 export function isMeetingTitle(title: string | null | undefined): boolean {
   return (title ?? "").trim().replace(/^【仮キープ】\s*/, "").startsWith(MEETING_TITLE_MARK)
+}
+
+/** Prep work done at home: a meeting can still be taken that day, at any time. */
+export function isHomePrepWork(title: string, contexts: readonly string[]): boolean {
+  return contexts.includes("ホーム") && title.includes("仕込み")
 }
 
 export function isMeetingMethod(value: unknown): value is MeetingMethod {

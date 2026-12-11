@@ -1,3 +1,5 @@
+import { isMeetingTitle } from "@/lib/booking/domain/meeting"
+
 export type CalendarBookingFromApi = {
   id: string
   bookingGroupId: string
@@ -41,6 +43,7 @@ async function listBookingsWithWhere(
           status: true,
           bufferBeforeHours: true,
           bufferAfterHours: true,
+          calendarEvents: { select: { summary: true } },
           customer: {
             select: {
               userId: true,
@@ -51,7 +54,8 @@ async function listBookingsWithWhere(
     },
   })
 
-  return dbBookings.map((booking) => ({
+  // Meetings never lock a day, so they are not calendar bookings here (see AGENTS.md).
+  return dbBookings.filter((booking) => !booking.bookingGroup.calendarEvents.some((event) => isMeetingTitle(event.summary))).map((booking) => ({
     id: booking.id,
     bookingGroupId: booking.bookingGroupId,
     customerUserId: booking.bookingGroup.customer.userId,

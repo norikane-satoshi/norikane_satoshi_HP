@@ -5,13 +5,8 @@ import {
   type MeetingDay,
 } from "@/lib/booking/domain/meeting"
 import { getCachedCalendarAccessToken } from "@/lib/booking/server/calendar-free-busy/google-token-cache"
-import { loadTentativeAvailabilityDateKeys } from "@/lib/booking/server/tentative-availability"
-import { getNotionWorkScheduleBusyIntervals } from "@/lib/chatbot/server/notion-work-schedule-busy"
-import {
-  CALENDAR_TOKEN_USER_ID,
-  listBusyEventsWithBuffer,
-  listMeetingEvents,
-} from "@/lib/google-calendar/server"
+import { getNotionMeetingBlocks } from "@/lib/chatbot/server/notion-work-schedule-busy"
+import { CALENDAR_TOKEN_USER_ID, listMeetingCalendarBlocks } from "@/lib/google-calendar/server"
 
 export const MEETING_LOOKAHEAD_DAYS = 30
 
@@ -22,23 +17,22 @@ export async function findMeetingDays(now = new Date()): Promise<MeetingDay[]> {
 
   const from = addDateKeyDays(jstDateKey(now), 1)
   const to = addDateKeyDays(from, MEETING_LOOKAHEAD_DAYS - 1)
-  const timeMin = new Date(`${from}T00:00:00.000+09:00`).toISOString()
-  const timeMax = new Date(`${addDateKeyDays(to, 1)}T00:00:00.000+09:00`).toISOString()
+  // JST strings, like the other calendars: the Notion reader takes date keys from their first 10 characters.
+  const timeMin = `${from}T00:00:00.000+09:00`
+  const timeMax = `${addDateKeyDays(to, 1)}T00:00:00.000+09:00`
 
   const { token } = await getCachedCalendarAccessToken(CALENDAR_TOKEN_USER_ID)
-  const [calendarBusy, notionBusy, meetings, tentativeDateKeys] = await Promise.all([
-    listBusyEventsWithBuffer(calendarId, timeMin, timeMax, token),
-    getNotionWorkScheduleBusyIntervals({ from: timeMin, to: timeMax }),
-    listMeetingEvents(calendarId, timeMin, timeMax, token),
-    loadTentativeAvailabilityDateKeys({ cacheUserId: CALENDAR_TOKEN_USER_ID, timeMin, timeMax, calendarId }),
+  const [calendar, notion] = await Promise.all([
+    listMeetingCalendarBlocks(calendarId, timeMin, timeMax, token),
+    getNotionMeetingBlocks({ from: timeMin, to: timeMax }),
   ])
 
   return buildMeetingDays({
     from,
     to,
     now,
-    busy: [...calendarBusy, ...notionBusy],
-    tentativeDateKeys,
-    meetings,
+    busy: [...calendar.busy, ...notion.busy],
+    tentativeDateKeys: notion.tentativeDateKeys,
+    meetings: calendar.meetings,
   })
 }

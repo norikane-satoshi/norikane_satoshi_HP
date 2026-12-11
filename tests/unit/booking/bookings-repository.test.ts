@@ -31,6 +31,7 @@ describe("calendar booking repository", () => {
         status: "CONFIRMED",
         bufferBeforeHours: null,
         bufferAfterHours: null,
+        calendarEvents: [{ summary: "【仮キープ】Project / 山田" }],
         customer: { userId: "user_1" },
       },
     }])
@@ -47,5 +48,30 @@ describe("calendar booking repository", () => {
     expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ bookingGroup: {} }),
     }))
+  })
+
+  it("leaves meetings out, so a customer's own meeting never locks their calendar day", async () => {
+    const slot = (id: string, summary: string) => ({
+      id,
+      bookingGroupId: `group_${id}`,
+      startTime: new Date("2026-12-13T05:00:00.000Z"),
+      endTime: new Date("2026-12-13T05:30:00.000Z"),
+      status: "CONFIRMED",
+      bookingGroup: {
+        projectTitle: "Project",
+        status: "CONFIRMED",
+        bufferBeforeHours: 1,
+        bufferAfterHours: 1,
+        calendarEvents: [{ summary }],
+        customer: { userId: "user_1" },
+      },
+    })
+    mocks.findMany.mockResolvedValue([
+      slot("meeting", "【仮キープ】【打ち合わせ】Project（Zoom） / 山田"),
+      slot("work", "【仮キープ】Project / 山田"),
+    ])
+
+    const bookings = await listAllBookings("2026-12-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z")
+    expect(bookings.map((booking) => booking.id)).toEqual(["work"])
   })
 })
