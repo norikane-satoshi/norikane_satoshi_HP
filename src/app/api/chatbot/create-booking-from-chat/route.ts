@@ -18,6 +18,7 @@ import { isChatbotConversationOwnedBySession } from "@/lib/chatbot/audit/store"
 import { validateConditionAnswers } from "@/lib/booking/domain/project-conditions"
 import { bookingApiSchema, type BookingApiInput } from "@/lib/booking/domain/api-schema"
 import { bookingFormSchema } from "@/lib/booking/domain/form-schema"
+import { MEETING_METHODS } from "@/lib/booking/domain/meeting"
 import { createBookingFromApiInput } from "@/lib/booking/server/create-booking"
 import { sendChatbotBookingOwnerNotification } from "@/lib/booking/server/email"
 import { BookingConflictError } from "@/lib/booking/server/errors"
@@ -97,6 +98,8 @@ const chatbotBookingRequestSchema = z
     agreed: z.literal(true),
     selectedSlot: selectedSlotSchema.optional(),
     selectedSlots: z.array(selectedSlotSchema).optional(),
+    /** Set for a meeting-only booking: the slot is kept as the chosen 30 minutes. */
+    meetingMethod: z.enum(MEETING_METHODS).optional(),
     correlationId: z.string().uuid().optional(),
   }).superRefine((input, context) => {
     if ((input.conditionAnswers || input.confirmedDetails) && (!input.detailsConfirmed || (input.confirmedDetails && new Set(input.confirmedDetails.map((item) => item.label)).size !== input.confirmedDetails.length))) {
@@ -122,6 +125,7 @@ async function getPublicChatbotBookingUserId(): Promise<string> {
 
 function normalizeSelectedSlots(input: z.infer<typeof chatbotBookingRequestSchema>) {
   const slots = input.selectedSlots?.length ? input.selectedSlots : input.selectedSlot ? [input.selectedSlot] : []
+  if (input.meetingMethod) return slots
   return [...new Set(slots.map((slot) => todayInJapan(new Date(slot.start))))].map((day) => {
     const start = new Date(`${day}T00:00:00+09:00`)
     return { start: start.toISOString(), end: new Date(start.getTime() + 86_400_000).toISOString() }
@@ -141,6 +145,7 @@ function toBookingApiInput(
     phone: input.phone ?? "",
     memo: input.memo ?? "",
     agreed: input.agreed,
+    ...(input.meetingMethod ? { meetingMethod: input.meetingMethod } : {}),
   }
 
   if (selectedSlots.length > 0) {
@@ -388,35 +393,38 @@ export async function POST(request: NextRequest) {
     customerNote = confirmedBookingNote(conversation.messages)
   }
 
-  const reviewed = parsed.data.conditionAnswers || parsed.data.confirmedDetails
-  if (parsed.data.conditionAnswers) {
-    const requestedDates = normalizeSelectedSlots(parsed.data).map((slot) => todayInJapan(new Date(slot.start)))
-    parsed.data.conditionAnswers = {
-      ...parsed.data.conditionAnswers,
-      "preferred-dates": requestedDates.length ? { status: "answered", dates: requestedDates } : { status: "unknown" },
+  // Work-day details (deadline, condition answers) do not apply to a meeting-only booking.
+  if (!parsed.data.meetingMethod) {
+    const reviewed = parsed.data.conditionAnswers || parsed.data.confirmedDetails
+    if (parsed.data.conditionAnswers) {
+      const requestedDates = normalizeSelectedSlots(parsed.data).map((slot) => todayInJapan(new Date(slot.start)))
+      parsed.data.conditionAnswers = {
+        ...parsed.data.conditionAnswers,
+        "preferred-dates": requestedDates.length ? { status: "answered", dates: requestedDates } : { status: "unknown" },
+      }
+      confirmedDetails = confirmedBookingDetails({ conversationState: { conditionAnswers: parsed.data.conditionAnswers } })
+    } else if (parsed.data.confirmedDetails) {
+      const legacyDetails = parsed.data.confirmedDetails
+      confirmedDetails = bookingDetailLabels.map((label): BookingDetail => ({
+        label, value: legacyDetails.find((item) => item.label === label)?.value || unconfirmedBookingValue,
+      }))
     }
-    confirmedDetails = confirmedBookingDetails({ conversationState: { conditionAnswers: parsed.data.conditionAnswers } })
-  } else if (parsed.data.confirmedDetails) {
-    const legacyDetails = parsed.data.confirmedDetails
-    confirmedDetails = bookingDetailLabels.map((label): BookingDetail => ({
-      label, value: legacyDetails.find((item) => item.label === label)?.value || unconfirmedBookingValue,
-    }))
-  }
-  const dueDate = parsed.data.conditionAnswers
-    ? confirmedDetails.find((item) => item.label === "納品希望日")?.value
-    : reviewed ? parsed.data.dueDate ?? confirmedDetails.find((item) => item.label === "納品希望日")?.value
-      : confirmedDetails.find((item) => item.label === "納品希望日")?.value
-  const deadline = normalizeDeadlineInput(dueDate === unconfirmedBookingValue ? "未定" : dueDate ?? "未定")
-  if (!deadline) return NextResponse.json({ error: "invalid_request" }, { status: 400 })
-  parsed.data.dueDate = deadline
-  confirmedDetails = confirmedDetails.map((item) => item.label === "納品希望日"
-    ? { ...item, value: parsed.data.dueDate === "未定" ? unconfirmedBookingValue : parsed.data.dueDate } : item)
-  parsed.data.memo = bookingDetailsMemo(reviewed ? parsed.data.memo ?? "" : customerNote, confirmedDetails)
+    const dueDate = parsed.data.conditionAnswers
+      ? confirmedDetails.find((item) => item.label === "納品希望日")?.value
+      : reviewed ? parsed.data.dueDate ?? confirmedDetails.find((item) => item.label === "納品希望日")?.value
+        : confirmedDetails.find((item) => item.label === "納品希望日")?.value
+    const deadline = normalizeDeadlineInput(dueDate === unconfirmedBookingValue ? "未定" : dueDate ?? "未定")
+    if (!deadline) return NextResponse.json({ error: "invalid_request" }, { status: 400 })
+    parsed.data.dueDate = deadline
+    confirmedDetails = confirmedDetails.map((item) => item.label === "納品希望日"
+      ? { ...item, value: parsed.data.dueDate === "未定" ? unconfirmedBookingValue : parsed.data.dueDate } : item)
+    parsed.data.memo = bookingDetailsMemo(reviewed ? parsed.data.memo ?? "" : customerNote, confirmedDetails)
 
-  if (deadline && isCalendarDate(deadline) && (
-    normalizeSelectedSlots(parsed.data).some((slot) => todayInJapan(new Date(new Date(slot.end).getTime() - 1)) > deadline)
-  )) {
-    return NextResponse.json({ error: "attendance_after_deadline" }, { status: 400 })
+    if (deadline && isCalendarDate(deadline) && (
+      normalizeSelectedSlots(parsed.data).some((slot) => todayInJapan(new Date(new Date(slot.end).getTime() - 1)) > deadline)
+    )) {
+      return NextResponse.json({ error: "attendance_after_deadline" }, { status: 400 })
+    }
   }
   let input: BookingApiInput
   try {
@@ -456,7 +464,8 @@ export async function POST(request: NextRequest) {
       result: "failure",
       errorCode: "slack-not-attempted",
     }
-    if (result.status >= 200 && result.status < 300 && bookingGroupId && !idempotentReplay) {
+    // A meeting's owner notice is sent by createBookingFromApiInput.
+    if (result.status >= 200 && result.status < 300 && bookingGroupId && !idempotentReplay && !parsed.data.meetingMethod) {
       const ownerNotification = await notifyOwner(parsed.data, bookingGroupId)
       notificationWarning = ownerNotification.warning
       responseBody = bodyWithEmailDebug(responseBody, "chatbotOwnerNotificationId", ownerNotification.id)

@@ -32,6 +32,7 @@ async function loadCreateBooking() {
   const createCalendarEvent = vi.fn().mockResolvedValue({ id: "gcal_1" })
   const invalidateCalendarFreeBusyCacheForUser = vi.fn()
   const sendBookingConfirmedEmail = vi.fn().mockResolvedValue({ skipped: true })
+  const findMeetingDays = vi.fn().mockResolvedValue([])
   const calendarEventRows: Array<Record<string, unknown>> = []
   const prisma = {
     $transaction: vi.fn((callback) => callback(prisma)),
@@ -104,6 +105,7 @@ async function loadCreateBooking() {
     invalidateCalendarFreeBusyCacheForUser,
   }))
   vi.doMock("@/lib/booking/server/email", () => ({ sendBookingConfirmedEmail }))
+  vi.doMock("@/lib/booking/server/meeting-slots", () => ({ findMeetingDays }))
 
   const createBookingModule = await import("@/lib/booking/server/create-booking")
   return {
@@ -112,6 +114,7 @@ async function loadCreateBooking() {
     createCalendarEvent,
     invalidateCalendarFreeBusyCacheForUser,
     sendBookingConfirmedEmail,
+    findMeetingDays,
     calendarEventRows,
   }
 }
@@ -241,6 +244,28 @@ describe("createBookingFromApiInput", () => {
     expect(service.prisma.$transaction).not.toHaveBeenCalled()
     expect(service.createCalendarEvent).not.toHaveBeenCalled()
     expect(service.sendBookingConfirmedEmail).not.toHaveBeenCalled()
+  })
+
+  it("returns a retried meeting booking instead of refusing its own slot as taken", async () => {
+    service.prisma.bookingGroup.findUnique.mockResolvedValueOnce({
+      id: "group_meeting",
+      status: "CONFIRMED",
+      timeSlots: [],
+    })
+
+    const result = await service.createBookingFromApiInput({
+      input: bookingInput({
+        meetingMethod: "Zoom",
+        selectedSlots: [{ start: "2026-06-10T05:00:00.000Z", end: "2026-06-10T05:30:00.000Z" }],
+      }),
+      originatedFrom: "chatbot",
+      idempotencyKey: "11111111-1111-4111-8111-111111111111",
+      userId: "public_chatbot_user_1",
+      userEmail: "client@example.com",
+    })
+
+    expect(result.body).toMatchObject({ bookingGroupId: "group_meeting", idempotentReplay: true })
+    expect(service.findMeetingDays).not.toHaveBeenCalled()
   })
 
   it("passes confirmed condition memo to the customer receipt without estimates", async () => {

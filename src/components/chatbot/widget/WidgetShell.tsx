@@ -35,6 +35,7 @@ import {
 import { ChatInput } from "./ChatInput"
 import { ChatMessage } from "./ChatMessage"
 import { ChatbotBookingCard } from "./ChatbotBookingCard"
+import { ChatbotMeetingCard } from "./ChatbotMeetingCard"
 import { ProjectConditionCard, type ConditionSubmission } from "./ProjectConditionInput"
 import { getProjectConditionDefinition } from "@/lib/booking/domain/project-conditions"
 import {
@@ -462,6 +463,7 @@ export function WidgetShell({
   const [conversationId, setConversationId] = useState<string | undefined>(undefined)
   const [clientSessionId, setClientSessionId] = useState<string>(() => createClientSessionId())
   const [activeUi, setActiveUi] = useState<WidgetUi>(openingUi)
+  const [meetingCardOpen, setMeetingCardOpen] = useState(false)
   const [activeAuditContext, setActiveAuditContext] = useState<ChatbotRenderAuditContext | undefined>(undefined)
   const [customerDisplayName, setCustomerDisplayName] = useState<string | undefined>(undefined)
   const [inquiryPrefill, setInquiryPrefill] = useState<InquiryFormPrefill | undefined>(undefined)
@@ -1330,6 +1332,11 @@ export function WidgetShell({
     }
   }
 
+  const handleMeetingBooked = (content: string) => {
+    setMeetingCardOpen(false)
+    appendMessage({ role: "system", content, createdAt: new Date() })
+  }
+
   const handleBookingCompleted = (booking: BookingCompletionSummary) => {
     if (activeUi.kind !== "booking-card") return
     setLastDebugRequest({
@@ -1707,6 +1714,13 @@ export function WidgetShell({
             onInquirySubmit={handleInquirySubmit}
             onBookingCompleted={handleBookingCompleted}
           />
+          {meetingCardOpen ? (
+            <ChatbotMeetingCard
+              conversationId={conversationId}
+              onBooked={handleMeetingBooked}
+              onClose={() => setMeetingCardOpen(false)}
+            />
+          ) : null}
         </div>
         {scrollIndicator.isScrollable ? (
           <div
@@ -1750,6 +1764,17 @@ export function WidgetShell({
         ) : null}
       </div>
 
+      {meetingCardOpen ? null : (
+        <div className="flex justify-end px-4 pt-2">
+          <button
+            type="button"
+            className="min-h-9 text-xs font-semibold text-hp-muted underline underline-offset-4 hover:text-hp"
+            onClick={() => setMeetingCardOpen(true)}
+          >
+            打ち合わせだけ予約する（30分）
+          </button>
+        </div>
+      )}
       <ChatInput
         inputRef={chatInputRef}
         onSubmit={handleSubmit}

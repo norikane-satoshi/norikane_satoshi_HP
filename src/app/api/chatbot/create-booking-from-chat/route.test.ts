@@ -124,6 +124,40 @@ describe("POST /api/chatbot/create-booking-from-chat", () => {
     expect(route.sendChatbotSlackNotification).not.toHaveBeenCalled()
   })
 
+  it("keeps a meeting slot as the chosen 30 minutes and leaves the owner notice to the booking service", async () => {
+    const route = await loadPost()
+    const slot = { start: "2026-06-10T05:00:00.000Z", end: "2026-06-10T05:30:00.000Z" }
+    const response = await route.POST(request(validChatBooking({
+      selectedSlot: undefined,
+      selectedSlots: [slot],
+      meetingMethod: "Zoom",
+      dueDate: "未定",
+      memo: "納品形式を相談したい",
+      confirmedDetails: undefined,
+      detailsConfirmed: undefined,
+    })))
+
+    expect(response.status).toBe(200)
+    const call = route.createBookingFromApiInput.mock.calls[0][0]
+    expect(call.input).toMatchObject({ meetingMethod: "Zoom", selectedSlots: [slot], memo: "納品形式を相談したい" })
+    expect(call).toMatchObject({ notionTaskType: "仮押さえ", originatedFrom: "chatbot" })
+    expect(route.sendChatbotBookingOwnerNotification).not.toHaveBeenCalled()
+    expect(route.sendChatbotSlackNotification).toHaveBeenCalledTimes(1)
+  })
+
+  it("rejects a meeting that is not one 30-minute slot", async () => {
+    const route = await loadPost()
+    const response = await route.POST(request(validChatBooking({
+      meetingMethod: "Google Meet",
+      dueDate: "未定",
+      confirmedDetails: undefined,
+      detailsConfirmed: undefined,
+    })))
+
+    expect(response.status).toBe(400)
+    expect(route.createBookingFromApiInput).not.toHaveBeenCalled()
+  })
+
   it("shares unconfirmed facts across the stored booking and owner notification, ignoring legacy inferred memo", async () => {
     const route = await loadPost()
     const response = await route.POST(request(validChatBooking({

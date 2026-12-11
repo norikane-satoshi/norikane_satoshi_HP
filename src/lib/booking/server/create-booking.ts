@@ -277,9 +277,6 @@ export async function createBookingFromApiInput({
   const calendarId = process.env.GOOGLE_CALENDAR_BUSY_SOURCE_ID
   const teamId = input.teamId ?? null
   const requestedDateSelection = hasSelectedSlots ? null : getRequestedDateSelection(input)
-  if (input.meetingMethod && !isOfferedMeetingSlot(await findMeetingDays(), primarySlot)) {
-    return { body: { error: "meeting_slot_unavailable" }, status: 409 }
-  }
   const lineUserId = input.entryPoint === "line_liff" ? await findLineUserId(userId) : null
   const storedMemo = [originatedFrom === "chatbot" || !hasSelectedSlots ? `希望日: ${scheduleLabel}` : undefined, input.memo]
     .map((value) => value?.trim())
@@ -292,6 +289,10 @@ export async function createBookingFromApiInput({
       include: { timeSlots: true, calendarEvents: true },
     })
     if (existing) return existingIdempotentBookingResult(existing, calendarId)
+  }
+  // After the replay check: a retried meeting must get its own booking back, not "taken" by itself.
+  if (input.meetingMethod && !isOfferedMeetingSlot(await findMeetingDays(), primarySlot)) {
+    return { body: { error: "meeting_slot_unavailable" }, status: 409 }
   }
 
   const customer = await prisma.customer.upsert({
