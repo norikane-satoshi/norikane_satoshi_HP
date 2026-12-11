@@ -348,7 +348,7 @@ export function BookingSection({
             <p className="meeting-picker__note">
               オンライン（Google Meet・Zoom）か電話で、30分お話しします。空いている時間だけを表示しています。
             </p>
-            <MeetingSlotPicker selected={selectedSlots[0] ?? null} onSelect={(slot) => setSelectedSlots([slot])} />
+            <MeetingSlotPicker key={adjustRequestKey} selected={selectedSlots[0] ?? null} onSelect={(slot) => setSelectedSlots([slot])} />
             <button
               className="glass-btn booking-meeting__next"
               type="button"
