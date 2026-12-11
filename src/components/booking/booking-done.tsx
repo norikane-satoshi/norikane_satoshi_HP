@@ -55,10 +55,10 @@ export function BookingDone({
       <p className="text-hp-muted">{receiptText}</p>
       <span className="glass-badge booking-done__slot">
         {meetingSlot ? (
-          <>
+          <span>
             {formatMeetingSlot(meetingSlot)}
-            <wbr />（{meetingMethod}）
-          </>
+            <span className="whitespace-nowrap">（{meetingMethod}）</span>
+          </span>
         ) : (
           formatSlots(selectedSlots, requestedDateSelection)
         )}
