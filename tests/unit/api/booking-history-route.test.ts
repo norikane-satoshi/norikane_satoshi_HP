@@ -106,10 +106,10 @@ describe("GET /api/booking/history", () => {
       { id: "group_1", statusLabel: "仮押さえ中", scheduleLabel: "2099/07/10(金)", memo: "共有事項", canChange: true, canCancel: true },
       { id: "group_2", statusLabel: "受付済み", schedule: { kind: "timed" }, canChange: false },
     ])
+    // A cancelled booking is left out of the list.
     expect(body.bookings.slice(2).map((booking: { statusLabel: string }) => booking.statusLabel)).toEqual([
       "手続き中",
       "要確認",
-      "キャンセル済み",
     ])
   })
 })

@@ -137,53 +137,43 @@ describe("customer booking history", () => {
     })
   })
 
-  it("closes past and cancelled bookings, and never shows another customer's booking", async () => {
+  it("closes past bookings, and never shows a cancelled booking or another customer's booking", async () => {
     mocks.findUnique.mockResolvedValueOnce(group())
     await expect(findCustomerBooking("group_1", "user_1", false, new Date("2099-07-01T00:00:00+09:00")))
       .resolves.toMatchObject({ statusLabel: "終了", canChange: false })
 
     mocks.findUnique.mockResolvedValueOnce(group({ status: "CANCELLED", calendarEvents: [event({ status: "CANCELLED" })] }))
-    await expect(findCustomerBooking("group_1", "user_1", false, NOW)).resolves.toMatchObject({ statusLabel: "キャンセル済み", canCancel: false })
+    await expect(findCustomerBooking("group_1", "user_1", false, NOW)).resolves.toBeNull()
 
     mocks.findUnique.mockResolvedValueOnce(group())
     await expect(findCustomerBooking("group_1", "user_2", false, NOW)).resolves.toBeNull()
   })
 
-  it("keeps showing a meeting as a meeting while its cancellation finishes", async () => {
-    const meeting = meetingGroup()
-    mocks.findUnique.mockResolvedValue({
-      ...meeting,
-      status: "PENDING_GCAL_DELETE",
-      calendarEvents: meeting.calendarEvents.map((item) => ({ ...item, status: "PENDING_DELETE" })),
-    })
+  it("leaves cancelled bookings, and ones being cancelled, out of the list", async () => {
+    mocks.findMany.mockResolvedValue([
+      meetingGroup(),
+      group({ id: "group_2", status: "CANCELLED", calendarEvents: [event({ status: "CANCELLED" })] }),
+      group({ id: "group_3", status: "PENDING_GCAL_DELETE", calendarEvents: [event({ status: "PENDING_DELETE" })] }),
+    ])
 
-    await expect(findCustomerBooking("group_1", "user_1", false, NOW)).resolves.toMatchObject({
-      statusLabel: "手続き中",
-      scheduleLabel: "2099/06/10(水) 14:00〜14:30・Zoom",
-      canCancel: false,
-    })
+    const bookings = await listCustomerBookings("user_1", NOW)
+
+    expect(bookings.map((booking) => booking.id)).toEqual(["group_1"])
   })
 
   it("finishes a cancellation the calendar has acknowledged when the list is opened", async () => {
-    const meeting = meetingGroup()
-    const cancelling = { ...meeting, status: "PENDING_GCAL_DELETE" }
-    mocks.findMany.mockResolvedValueOnce([cancelling]).mockResolvedValueOnce([{ ...meeting, status: "CANCELLED" }])
+    mocks.findMany.mockResolvedValue([{ ...meetingGroup(), status: "PENDING_GCAL_DELETE" }])
 
-    const [booking] = await listCustomerBookings("user_1", NOW)
-
+    await expect(listCustomerBookings("user_1", NOW)).resolves.toEqual([])
     expect(mocks.settle).toHaveBeenCalledWith({ bookingGroupId: "group_1", calendarId: "calendar_1", accessToken: "token" })
-    expect(booking).toMatchObject({ statusLabel: "キャンセル済み" })
   })
 
   it("leaves a pending cancellation alone where calendar writes are off", async () => {
     mocks.writesEnabled.mockReturnValue(false)
     mocks.findMany.mockResolvedValue([{ ...meetingGroup(), status: "PENDING_GCAL_DELETE" }])
 
-    const [booking] = await listCustomerBookings("user_1", NOW)
-
+    await expect(listCustomerBookings("user_1", NOW)).resolves.toEqual([])
     expect(mocks.settle).not.toHaveBeenCalled()
-    expect(mocks.findMany).toHaveBeenCalledTimes(1)
-    expect(booking).toMatchObject({ statusLabel: "手続き中" })
   })
 
   it("reads a chat booking's whole-day slots as its requested days", async () => {
