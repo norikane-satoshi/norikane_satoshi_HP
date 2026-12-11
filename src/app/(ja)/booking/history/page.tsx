@@ -4,7 +4,8 @@ import { redirect } from "next/navigation"
 
 import { auth } from "@/auth"
 import { BookingHistoryActions } from "@/components/booking/booking-history-actions"
-import type { BookingView } from "@/lib/booking/server/customer-booking"
+import { BookingHistoryRefresh } from "@/components/booking/booking-history-refresh"
+import { PENDING_STATUS_LABEL, type BookingView } from "@/lib/booking/server/customer-booking"
 import { listBookingHistoryForUser } from "@/lib/booking/server/history"
 
 export const dynamic = "force-dynamic"
@@ -90,6 +91,7 @@ export default async function BookingHistoryPage() {
             <p className="booking-history__empty glass-card-sm">送信済みの日程相談はまだありません。</p>
           )}
         </div>
+        {bookings.some((booking) => booking.statusLabel === PENDING_STATUS_LABEL) ? <BookingHistoryRefresh /> : null}
       </div>
     </section>
   )

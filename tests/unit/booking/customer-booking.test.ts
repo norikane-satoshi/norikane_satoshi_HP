@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   slotDeleteMany: vi.fn(),
   replace: vi.fn(),
   cancel: vi.fn(),
+  settle: vi.fn(),
+  writesEnabled: vi.fn(),
   getCalendarEvent: vi.fn(),
   findMeetingDays: vi.fn(),
   notify: vi.fn(),
@@ -25,6 +27,11 @@ vi.mock("@/lib/booking/server/calendar-event-lifecycle", async (importOriginal) 
   ...(await importOriginal<typeof import("@/lib/booking/server/calendar-event-lifecycle")>()),
   replaceBookingGroupCalendarEventIntents: mocks.replace,
   cancelBookingGroupCalendarEvents: mocks.cancel,
+  settleBookingGroupCancellation: mocks.settle,
+}))
+vi.mock("@/lib/booking/server/external-write-policy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/booking/server/external-write-policy")>()),
+  bookingExternalWritesEnabled: mocks.writesEnabled,
 }))
 vi.mock("@/lib/booking/server/calendar-free-busy/google-token-cache", () => ({
   getCachedCalendarAccessToken: async () => ({ token: "token" }),
@@ -104,6 +111,8 @@ beforeEach(() => {
   mocks.getCalendarEvent.mockResolvedValue({ id: "group1", privateProperties: {}, notionTaskType: "仮押さえ" })
   mocks.replace.mockResolvedValue({ complete: true, upsertResults: [], deleteResults: [] })
   mocks.cancel.mockResolvedValue({ complete: true, results: [] })
+  mocks.settle.mockResolvedValue({ complete: true, results: [] })
+  mocks.writesEnabled.mockReturnValue(true)
   mocks.findMeetingDays.mockResolvedValue([{ date: "2099-06-11", slots: [NEW_SLOT] }])
 })
 
@@ -138,6 +147,43 @@ describe("customer booking history", () => {
 
     mocks.findUnique.mockResolvedValueOnce(group())
     await expect(findCustomerBooking("group_1", "user_2", false, NOW)).resolves.toBeNull()
+  })
+
+  it("keeps showing a meeting as a meeting while its cancellation finishes", async () => {
+    const meeting = meetingGroup()
+    mocks.findUnique.mockResolvedValue({
+      ...meeting,
+      status: "PENDING_GCAL_DELETE",
+      calendarEvents: meeting.calendarEvents.map((item) => ({ ...item, status: "PENDING_DELETE" })),
+    })
+
+    await expect(findCustomerBooking("group_1", "user_1", false, NOW)).resolves.toMatchObject({
+      statusLabel: "手続き中",
+      scheduleLabel: "2099/06/10(水) 14:00〜14:30・Zoom",
+      canCancel: false,
+    })
+  })
+
+  it("finishes a cancellation the calendar has acknowledged when the list is opened", async () => {
+    const meeting = meetingGroup()
+    const cancelling = { ...meeting, status: "PENDING_GCAL_DELETE" }
+    mocks.findMany.mockResolvedValueOnce([cancelling]).mockResolvedValueOnce([{ ...meeting, status: "CANCELLED" }])
+
+    const [booking] = await listCustomerBookings("user_1", NOW)
+
+    expect(mocks.settle).toHaveBeenCalledWith({ bookingGroupId: "group_1", calendarId: "calendar_1", accessToken: "token" })
+    expect(booking).toMatchObject({ statusLabel: "キャンセル済み" })
+  })
+
+  it("leaves a pending cancellation alone where calendar writes are off", async () => {
+    mocks.writesEnabled.mockReturnValue(false)
+    mocks.findMany.mockResolvedValue([{ ...meetingGroup(), status: "PENDING_GCAL_DELETE" }])
+
+    const [booking] = await listCustomerBookings("user_1", NOW)
+
+    expect(mocks.settle).not.toHaveBeenCalled()
+    expect(mocks.findMany).toHaveBeenCalledTimes(1)
+    expect(booking).toMatchObject({ statusLabel: "手続き中" })
   })
 
   it("reads a chat booking's whole-day slots as its requested days", async () => {

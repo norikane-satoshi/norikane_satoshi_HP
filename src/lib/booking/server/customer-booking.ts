@@ -17,11 +17,13 @@ import {
   buildRequestedDateCalendarEventIntents,
   cancelBookingGroupCalendarEvents,
   replaceBookingGroupCalendarEventIntents,
+  settleBookingGroupCancellation,
   type BookingCalendarEventIntent,
 } from "@/lib/booking/server/calendar-event-lifecycle"
 import { getCachedCalendarAccessToken } from "@/lib/booking/server/calendar-free-busy/google-token-cache"
 import { createDescription, createSummary } from "@/lib/booking/server/create-booking"
 import { sendBookingOwnerNotification } from "@/lib/booking/server/email"
+import { bookingExternalWritesEnabled } from "@/lib/booking/server/external-write-policy"
 import { findMeetingDays } from "@/lib/booking/server/meeting-slots"
 import { CALENDAR_TOKEN_USER_ID, getCalendarEvent } from "@/lib/google-calendar/server"
 import { prisma } from "@/lib/prisma"
@@ -33,6 +35,8 @@ import { prisma } from "@/lib/prisma"
  */
 
 const INACTIVE_EVENT_STATUSES = new Set(["CANCELLED", "SUPERSEDED", "PENDING_DELETE"])
+const CANCELLING_STATUS = "PENDING_GCAL_DELETE"
+export const PENDING_STATUS_LABEL = "手続き中"
 const CONFIRMED_TASK_TYPE = "本予約"
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -137,7 +141,12 @@ function isJstWholeDays(slot: { start: string; end: string }): boolean {
 
 /** What was booked. A meeting carries its method in the calendar title it was created with. */
 export function bookingSchedule(group: BookingGroupRecord): BookingSchedule {
-  const events = group.status === "CANCELLED" ? group.calendarEvents : activeEvents(group)
+  // While a cancellation finishes, its entries are already marked for deletion.
+  const events = group.status === "CANCELLED"
+    ? group.calendarEvents
+    : group.status === CANCELLING_STATUS
+      ? group.calendarEvents.filter((event) => event.status !== "SUPERSEDED" && event.status !== "CANCELLED")
+      : activeEvents(group)
   const slots = group.timeSlots.map((slot) => ({ start: slot.startTime.toISOString(), end: slot.endTime.toISOString() }))
   const meetingEvent = events.find((event) => isMeetingTitle(event.summary))
   if (meetingEvent && slots[0]) {
@@ -186,7 +195,7 @@ export function bookingStatus(
   const end = scheduleEndMs(schedule)
   if (end !== null && end <= now.getTime()) return { statusLabel: "終了", ...closed }
   if (group.status === "FAILED") return { statusLabel: "要確認", ...closed }
-  if (group.status.startsWith("PENDING")) return { statusLabel: "手続き中", ...closed }
+  if (group.status.startsWith("PENDING")) return { statusLabel: PENDING_STATUS_LABEL, ...closed }
   if (confirmed === true) {
     return { statusLabel: "確定", ...closed, note: "確定した予約の変更・キャンセルは、則兼まで直接ご連絡ください。" }
   }
@@ -248,13 +257,30 @@ async function toView(group: BookingGroupRecord, now: Date): Promise<BookingView
 }
 
 export async function listCustomerBookings(userId: string, now = new Date()): Promise<BookingView[]> {
-  const groups = await prisma.bookingGroup.findMany({
+  const load = () => prisma.bookingGroup.findMany({
     where: { customer: { userId } },
     orderBy: { createdAt: "desc" },
     take: 50,
     select: bookingGroupSelect,
   })
+  let groups = await load()
+  if (await settlePendingCancellations(groups)) groups = await load()
   return Promise.all(groups.map((group) => toView(group, now)))
+}
+
+/** Finishes cancellations the owner's calendar has acknowledged since they were sent. Returns whether it tried. */
+async function settlePendingCancellations(groups: BookingGroupRecord[]): Promise<boolean> {
+  const cancelling = groups.filter((group) => group.status === CANCELLING_STATUS)
+  if (cancelling.length === 0 || !bookingExternalWritesEnabled()) return false
+  try {
+    const calendar = await calendarAccess()
+    if (!calendar) return false
+    for (const group of cancelling) await settleBookingGroupCancellation({ bookingGroupId: group.id, ...calendar })
+    return true
+  } catch (error) {
+    console.warn("[booking-history] cancellation not settled yet", error)
+    return false
+  }
 }
 
 /** The booking if this user owns it (or is an admin); team members don't change others' bookings. */

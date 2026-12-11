@@ -467,14 +467,22 @@ export async function cancelBookingGroupCalendarEvents(input: {
     data: { status: "PENDING_GCAL_DELETE", pendingExpiresAt: new Date(Date.now() + 60_000) },
   })
 
-  const results = await syncBookingGroupCalendarEvents({
-    bookingGroupId: group.id,
-    calendarId: input.calendarId,
-    accessToken: input.accessToken,
-  })
+  return settleBookingGroupCancellation(input)
+}
+
+/**
+ * Deletes the entries the owner's calendar has acknowledged; the booking is cancelled once none is left.
+ * The acknowledgement arrives about a minute after the request, so this is run again later.
+ */
+export async function settleBookingGroupCancellation(input: {
+  bookingGroupId: string
+  calendarId: string
+  accessToken: string
+}): Promise<{ complete: boolean; results: CalendarEventSyncResult[] }> {
+  const results = await syncBookingGroupCalendarEvents(input)
   const remaining = await prisma.bookingCalendarEvent.count({
     where: {
-      bookingGroupId: group.id,
+      bookingGroupId: input.bookingGroupId,
       status: { not: BOOKING_CALENDAR_EVENT_STATUS.cancelled },
     },
   })
@@ -482,11 +490,11 @@ export async function cancelBookingGroupCalendarEvents(input: {
   if (complete) {
     await prisma.$transaction([
       prisma.bookingTimeSlot.updateMany({
-        where: { bookingGroupId: group.id },
+        where: { bookingGroupId: input.bookingGroupId },
         data: { status: "CANCELLED" },
       }),
       prisma.bookingGroup.update({
-        where: { id: group.id },
+        where: { id: input.bookingGroupId },
         data: { status: "CANCELLED", gcalEventId: null, pendingExpiresAt: null },
       }),
     ])
