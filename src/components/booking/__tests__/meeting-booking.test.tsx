@@ -95,10 +95,10 @@ describe("meeting-only booking screens", () => {
   })
 
   it("tells the customer the meeting was received and how they will hear back", () => {
-    render(<BookingDone selectedSlots={[SLOT]} entryPoint="line_liff" meetingMethod="Zoom" />)
+    const { container } = render(<BookingDone selectedSlots={[SLOT]} entryPoint="line_liff" meetingMethod="Zoom" />)
 
     expect(screen.getByRole("heading", { name: "打ち合わせの申し込みを受け付けました" })).toBeInTheDocument()
     expect(screen.getByText("公式LINEに受付のお知らせを送ります。内容を確認後、接続方法をご連絡します。")).toBeInTheDocument()
-    expect(screen.getByText("2099/06/10(水) 14:00〜14:30（Zoom）")).toBeInTheDocument()
+    expect(container.querySelector(".booking-done__slot")).toHaveTextContent("2099/06/10(水) 14:00〜14:30（Zoom）")
   })
 })
