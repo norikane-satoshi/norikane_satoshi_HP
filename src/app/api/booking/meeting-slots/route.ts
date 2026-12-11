@@ -10,7 +10,7 @@ export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 /**
- * Free 30-minute meeting slots. Public: the LINE calendar and the chatbot both read it.
+ * Free 30-minute meeting steps; a 1-hour meeting takes two in a row. Public: the LINE calendar and the chatbot both read it.
  * ?bookingGroupId= (the signed-in owner's own meeting being changed) keeps that meeting's time offered.
  */
 export async function GET(request: NextRequest) {

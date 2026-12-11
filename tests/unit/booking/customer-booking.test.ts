@@ -218,6 +218,24 @@ describe("changing a booking", () => {
     }))
   })
 
+  it("lengthens a meeting to 1 hour when the next 30 minutes are free too", async () => {
+    mocks.findUnique.mockResolvedValue(meetingGroup())
+    const nextStep = { start: "2099-06-11T01:30:00.000Z", end: "2099-06-11T02:00:00.000Z" }
+    const hour = { start: NEW_SLOT.start, end: nextStep.end }
+    const change = { details, meeting: { ...hour, method: "Zoom" as const } }
+
+    mocks.findMeetingDays.mockResolvedValue([{ date: "2099-06-11", slots: [NEW_SLOT] }])
+    await expect(changeCustomerBooking({ bookingGroupId: "group_1", userId: "user_1", isAdmin: false, now: NOW, change }))
+      .resolves.toEqual({ status: 409, body: { error: "meeting_slot_unavailable" } })
+
+    mocks.findMeetingDays.mockResolvedValue([{ date: "2099-06-11", slots: [NEW_SLOT, nextStep] }])
+    const result = await changeCustomerBooking({ bookingGroupId: "group_1", userId: "user_1", isAdmin: false, now: NOW, change })
+    expect(result.status).toBe(200)
+    expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+      lines: expect.arrayContaining(["変更後: 2099/06/11(木) 10:00〜11:00・Zoom"]),
+    }))
+  })
+
   it("refuses a meeting time that is no longer free", async () => {
     mocks.findUnique.mockResolvedValue(meetingGroup())
     mocks.findMeetingDays.mockResolvedValue([])

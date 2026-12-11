@@ -9,8 +9,9 @@ import { WidgetShell } from "@/components/chatbot/widget/WidgetShell"
 
 vi.mock("next-auth/react", () => ({ signIn: vi.fn() }))
 
-// 2099-06-10 14:00-14:30 JST (a Wednesday)
+// 2099-06-10 14:00-14:30 and 14:30-15:00 JST (a Wednesday)
 const SLOT = { start: "2099-06-10T05:00:00.000Z", end: "2099-06-10T05:30:00.000Z" }
+const NEXT_STEP = { start: "2099-06-10T05:30:00.000Z", end: "2099-06-10T06:00:00.000Z" }
 
 function jsonResponse(body: unknown, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: vi.fn().mockResolvedValue(body) }
@@ -18,7 +19,7 @@ function jsonResponse(body: unknown, status = 200) {
 
 function mockFetch(bookingResponse = jsonResponse({ bookingGroupId: "group_meeting" })) {
   const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<unknown>>((url) => {
-    if (url === "/api/booking/meeting-slots") return Promise.resolve(jsonResponse({ days: [{ date: "2099-06-10", slots: [SLOT] }] }))
+    if (url === "/api/booking/meeting-slots") return Promise.resolve(jsonResponse({ days: [{ date: "2099-06-10", slots: [SLOT, NEXT_STEP] }] }))
     if (url === "/api/chatbot/create-booking-from-chat") return Promise.resolve(bookingResponse)
     return Promise.resolve(jsonResponse({}))
   })
@@ -82,6 +83,20 @@ describe("ChatbotMeetingCard", () => {
     })
   })
 
+  it("books a 1-hour meeting when 1時間 is chosen, keeping the chosen start time", async () => {
+    const fetchMock = mockFetch()
+    render(<ChatbotMeetingCard onBooked={vi.fn()} onClose={vi.fn()} />)
+
+    await fillMeeting()
+    fireEvent.click(screen.getByRole("button", { name: "1時間" }))
+    expect(screen.queryByRole("button", { name: "14:30" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "2099/06/10(水) 14:00〜15:00 で申し込む" }))
+
+    await waitFor(() => expect(bookingRequests(fetchMock)).toHaveLength(1))
+    const body = JSON.parse(String(bookingRequests(fetchMock)[0][1]?.body))
+    expect(body.selectedSlots).toEqual([{ start: SLOT.start, end: NEXT_STEP.end }])
+  })
+
   it("needs a phone number for a phone meeting", async () => {
     mockFetch()
     render(<ChatbotMeetingCard onBooked={vi.fn()} onClose={vi.fn()} />)
@@ -111,7 +126,7 @@ describe("WidgetShell meeting booking", () => {
     mockFetch()
     render(<WidgetShell onMinimize={vi.fn()} />)
 
-    fireEvent.click(screen.getByRole("button", { name: "打ち合わせだけ予約する（30分）" }))
+    fireEvent.click(screen.getByRole("button", { name: "打ち合わせだけ予約する" }))
     await fillMeeting()
     fireEvent.click(screen.getByRole("button", { name: /で申し込む/ }))
 
@@ -121,6 +136,6 @@ describe("WidgetShell meeting booking", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "閉じる" }))
     expect(screen.queryByRole("heading", { name: "打ち合わせの申し込みを受け付けました" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "打ち合わせだけ予約する（30分）" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "打ち合わせだけ予約する" })).toBeInTheDocument()
   })
 })

@@ -527,7 +527,7 @@ describe("POST /api/booking", () => {
     })
 
     it.each([
-      ["a slot that is not 30 minutes", { selectedSlots: [{ start: MEETING_SLOT.start, end: "2099-06-10T06:00:00.000Z" }] }],
+      ["a slot that is not 30 minutes or 1 hour", { selectedSlots: [{ start: MEETING_SLOT.start, end: "2099-06-10T06:30:00.000Z" }] }],
       ["two slots", { selectedSlots: [MEETING_SLOT, MEETING_SLOT] }],
       ["a phone meeting without a phone number", { meetingMethod: "電話", phone: "" }],
     ])("rejects %s", async (_name, overrides) => {

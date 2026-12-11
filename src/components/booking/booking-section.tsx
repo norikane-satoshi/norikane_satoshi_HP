@@ -390,16 +390,16 @@ export function BookingSection({
               作業の日程を相談
             </button>
             <button type="button" aria-pressed={meeting} onClick={() => handleKindChange(true)}>
-              打ち合わせだけ（30分）
+              打ち合わせだけ
             </button>
           </div>
         )}
         {meeting ? (
           <div className="booking-meeting">
             <p className="meeting-picker__note">
-              オンライン（Google Meet・Zoom）か電話で、30分お話しします。空いている時間だけを表示しています。
+              オンライン（Google Meet・Zoom）か電話で、30分か1時間お話しします。空いている時間だけを表示しています。
             </p>
-            <MeetingSlotPicker key={adjustRequestKey} bookingGroupId={change?.bookingGroupId} selected={selectedSlots[0] ?? null} onSelect={(slot) => setSelectedSlots([slot])} />
+            <MeetingSlotPicker key={adjustRequestKey} bookingGroupId={change?.bookingGroupId} selected={selectedSlots[0] ?? null} onSelect={(slot) => setSelectedSlots(slot ? [slot] : [])} />
             <button
               className="glass-btn booking-meeting__next"
               type="button"

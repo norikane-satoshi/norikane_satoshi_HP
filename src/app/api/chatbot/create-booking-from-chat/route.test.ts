@@ -124,7 +124,7 @@ describe("POST /api/chatbot/create-booking-from-chat", () => {
     expect(route.sendChatbotSlackNotification).not.toHaveBeenCalled()
   })
 
-  it("keeps a meeting slot as the chosen 30 minutes and leaves the owner notice to the booking service", async () => {
+  it("keeps the chosen meeting slot as is and leaves the owner notice to the booking service", async () => {
     const route = await loadPost()
     const slot = { start: "2026-06-10T05:00:00.000Z", end: "2026-06-10T05:30:00.000Z" }
     const response = await route.POST(request(validChatBooking({
@@ -145,9 +145,11 @@ describe("POST /api/chatbot/create-booking-from-chat", () => {
     expect(route.sendChatbotSlackNotification).toHaveBeenCalledTimes(1)
   })
 
-  it("rejects a meeting that is not one 30-minute slot", async () => {
+  it("rejects a meeting slot that is not 30 minutes or 1 hour", async () => {
     const route = await loadPost()
     const response = await route.POST(request(validChatBooking({
+      selectedSlot: undefined,
+      selectedSlots: [{ start: "2026-06-10T05:00:00.000Z", end: "2026-06-10T06:30:00.000Z" }],
       meetingMethod: "Google Meet",
       dueDate: "未定",
       confirmedDetails: undefined,

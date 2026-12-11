@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { bookingFormSchema, isValidBookingDateRange, normalizeBookingDateKeys } from "@/lib/booking/domain/form-schema"
-import { MEETING_MINUTES } from "@/lib/booking/domain/meeting"
+import { isMeetingLength, meetingLengthOf } from "@/lib/booking/domain/meeting"
 
 const slotSchema = z.object({
   start: z.string().datetime(),
@@ -39,8 +39,7 @@ export const bookingApiSchema = bookingFormSchema
     }
     if (value.meetingMethod) {
       const [slot] = value.selectedSlots
-      const minutes = slot ? (Date.parse(slot.end) - Date.parse(slot.start)) / 60_000 : 0
-      if (value.selectedSlots.length !== 1 || minutes !== MEETING_MINUTES) {
+      if (value.selectedSlots.length !== 1 || !slot || !isMeetingLength(meetingLengthOf(slot))) {
         context.addIssue({ code: "custom", message: "打ち合わせの時間を1つ選択してください", path: ["selectedSlots"] })
       }
       if (value.meetingMethod === "電話" && value.phone.trim() === "") {

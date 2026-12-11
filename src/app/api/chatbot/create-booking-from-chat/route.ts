@@ -98,7 +98,7 @@ const chatbotBookingRequestSchema = z
     agreed: z.literal(true),
     selectedSlot: selectedSlotSchema.optional(),
     selectedSlots: z.array(selectedSlotSchema).optional(),
-    /** Set for a meeting-only booking: the slot is kept as the chosen 30 minutes. */
+    /** Set for a meeting-only booking: the chosen meeting slot is kept as is. */
     meetingMethod: z.enum(MEETING_METHODS).optional(),
     correlationId: z.string().uuid().optional(),
   }).superRefine((input, context) => {

@@ -881,6 +881,7 @@ button.booking-form__slot-pill:focus-visible {
   gap: 14px;
 }
 
+.meeting-picker__lengths,
 .meeting-picker__dates {
   display: flex;
   min-width: 0;

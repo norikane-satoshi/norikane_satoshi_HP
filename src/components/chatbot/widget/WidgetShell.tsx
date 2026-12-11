@@ -1770,7 +1770,7 @@ export function WidgetShell({
             className="min-h-9 text-xs font-semibold text-hp-muted underline underline-offset-4 hover:text-hp"
             onClick={() => setMeetingCardOpen(true)}
           >
-            打ち合わせだけ予約する（30分）
+            打ち合わせだけ予約する
           </button>
         </div>
       )}

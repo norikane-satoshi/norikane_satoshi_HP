@@ -5,24 +5,37 @@ import { useCallback, useEffect, useState } from "react"
 import { formatBookingDate } from "@/lib/booking/domain/booking-display"
 import {
   formatMeetingTime,
+  isMeetingLength,
   jstDateKey,
+  MEETING_LENGTHS,
+  meetingLengthOf,
+  meetingSlotsOfLength,
   type MeetingDay,
+  type MeetingLength,
   type MeetingSlot,
 } from "@/lib/booking/domain/meeting"
 
 type MeetingSlotPickerProps = {
   selected: MeetingSlot | null
-  onSelect: (slot: MeetingSlot) => void
+  onSelect: (slot: MeetingSlot | null) => void
   /** The customer's own meeting being changed: its current time stays offered. */
   bookingGroupId?: string
 }
 
 type LoadState = { status: "loading" } | { status: "ready"; days: MeetingDay[] } | { status: "error" }
 
-/** Free 30-minute meeting slots: pick a day, then a time. Shared by the booking page and the chatbot. */
+const LENGTH_LABELS: Record<MeetingLength, string> = { 30: "30分", 60: "1時間" }
+
+function lengthOf(slot: MeetingSlot | null): MeetingLength {
+  const minutes = slot ? meetingLengthOf(slot) : MEETING_LENGTHS[0]
+  return isMeetingLength(minutes) ? minutes : MEETING_LENGTHS[0]
+}
+
+/** Free meeting slots: pick a length, a day, then a time. Shared by the booking page and the chatbot. */
 export function MeetingSlotPicker({ selected, onSelect, bookingGroupId }: MeetingSlotPickerProps) {
   const [load, setLoad] = useState<LoadState>({ status: "loading" })
   const [activeDate, setActiveDate] = useState<string | null>(null)
+  const [length, setLength] = useState<MeetingLength>(() => lengthOf(selected))
 
   const fetchDays = useCallback(async () => {
     setLoad({ status: "loading" })
@@ -58,18 +71,54 @@ export function MeetingSlotPicker({ selected, onSelect, bookingGroupId }: Meetin
     )
   }
 
-  if (load.days.length === 0) {
-    return <p className="meeting-picker__note">今後30日間に、空いている打ち合わせの時間がありません。</p>
+  const days = load.days
+    .map((day) => ({ date: day.date, slots: meetingSlotsOfLength(day.slots, length) }))
+    .filter((day) => day.slots.length > 0)
+
+  // A chosen time is kept when it is still free for the new length.
+  const chooseLength = (next: MeetingLength) => {
+    setLength(next)
+    if (!selected) return
+    const kept = load.days
+      .flatMap((day) => meetingSlotsOfLength(day.slots, next))
+      .find((slot) => slot.start === selected.start)
+    onSelect(kept ?? null)
+  }
+
+  const lengthSwitch = (
+    <div className="meeting-picker__lengths" role="group" aria-label="長さ">
+      {MEETING_LENGTHS.map((option) => (
+        <button
+          key={option}
+          type="button"
+          className="meeting-picker__option"
+          aria-pressed={option === length}
+          onClick={() => chooseLength(option)}
+        >
+          {LENGTH_LABELS[option]}
+        </button>
+      ))}
+    </div>
+  )
+
+  if (days.length === 0) {
+    return (
+      <div className="meeting-picker">
+        {lengthSwitch}
+        <p className="meeting-picker__note">今後30日間に、空いている打ち合わせの時間がありません。</p>
+      </div>
+    )
   }
 
   const selectedDate = selected ? jstDateKey(new Date(selected.start)) : null
-  const shownDate = [activeDate, selectedDate].find((date) => load.days.some((day) => day.date === date)) ?? load.days[0].date
-  const shownDay = load.days.find((day) => day.date === shownDate) ?? load.days[0]
+  const shownDate = [activeDate, selectedDate].find((date) => days.some((day) => day.date === date)) ?? days[0].date
+  const shownDay = days.find((day) => day.date === shownDate) ?? days[0]
 
   return (
     <div className="meeting-picker">
+      {lengthSwitch}
       <div className="meeting-picker__dates" role="group" aria-label="日付">
-        {load.days.map((day) => (
+        {days.map((day) => (
           <button
             key={day.date}
             type="button"
@@ -87,7 +136,7 @@ export function MeetingSlotPicker({ selected, onSelect, bookingGroupId }: Meetin
             key={slot.start}
             type="button"
             className="meeting-picker__option"
-            aria-pressed={selected?.start === slot.start}
+            aria-pressed={selected?.start === slot.start && selected.end === slot.end}
             onClick={() => onSelect(slot)}
           >
             {formatMeetingTime(slot.start)}

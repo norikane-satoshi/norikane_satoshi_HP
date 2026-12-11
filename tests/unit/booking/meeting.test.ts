@@ -6,6 +6,7 @@ import {
   isHomePrepWork,
   isMeetingTitle,
   isOfferedMeetingSlot,
+  meetingSlotsOfLength,
 } from "@/lib/booking/domain/meeting"
 
 const NOW = new Date("2026-12-11T10:00:00+09:00")
@@ -82,6 +83,24 @@ describe("buildMeetingDays", () => {
     expect(isOfferedMeetingSlot(days, { start: at("2026-12-12", "14:00"), end: at("2026-12-12", "14:30") })).toBe(true)
     expect(isOfferedMeetingSlot(days, { start: at("2026-12-12", "14:15"), end: at("2026-12-12", "14:45") })).toBe(false)
     expect(isOfferedMeetingSlot(days, { start: at("2026-12-11", "14:00"), end: at("2026-12-11", "14:30") })).toBe(false)
+  })
+
+  it("offers a 1-hour meeting only where two 30-minute steps in a row are free", () => {
+    const days = buildMeetingDays({
+      ...base,
+      to: "2026-12-12",
+      meetings: [{ start: at("2026-12-12", "14:00"), end: at("2026-12-12", "14:30") }],
+    })
+    const hourStarts = meetingSlotsOfLength(days[0].slots, 60).map((slot) => slot.start)
+
+    expect(hourStarts).toContain(at("2026-12-12", "12:30"))
+    expect(hourStarts).not.toContain(at("2026-12-12", "13:30"))
+    expect(hourStarts).toContain(at("2026-12-12", "14:30"))
+    expect(hourStarts).toContain(at("2026-12-12", "21:00"))
+    expect(hourStarts).not.toContain(at("2026-12-12", "21:30"))
+    expect(isOfferedMeetingSlot(days, { start: at("2026-12-12", "12:30"), end: at("2026-12-12", "13:30") })).toBe(true)
+    expect(isOfferedMeetingSlot(days, { start: at("2026-12-12", "13:30"), end: at("2026-12-12", "14:30") })).toBe(false)
+    expect(isOfferedMeetingSlot(days, { start: at("2026-12-12", "15:00"), end: at("2026-12-12", "16:30") })).toBe(false)
   })
 })
 

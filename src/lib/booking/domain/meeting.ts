@@ -1,7 +1,7 @@
 import { formatBookingDate } from "@/lib/booking/domain/booking-display"
 
 /**
- * A meeting-only booking: one 30-minute online or phone meeting, not a work day.
+ * A meeting-only booking: one online or phone meeting of 30 minutes or 1 hour, not a work day.
  *
  * A calendar entry is a meeting when its name starts with 【打ち合わせ】 (a leading 【仮キープ】 is
  * ignored). Meetings never lock a day for work bookings; they only fill their own time when free
@@ -12,7 +12,10 @@ export const MEETING_TITLE_MARK = "【打ち合わせ】"
 export const MEETING_METHODS = ["Google Meet", "Zoom", "電話"] as const
 export type MeetingMethod = (typeof MEETING_METHODS)[number]
 
-export const MEETING_MINUTES = 30
+/** Meeting lengths a customer can choose, in minutes. Free time is counted in 30-minute steps. */
+export const MEETING_LENGTHS = [30, 60] as const
+export type MeetingLength = (typeof MEETING_LENGTHS)[number]
+const STEP_MINUTES = 30
 const FIRST_START_MINUTE = 10 * 60
 const LAST_END_MINUTE = 22 * 60
 const MINUTE_MS = 60 * 1000
@@ -54,8 +57,8 @@ function overlaps(startMs: number, endMs: number, interval: Interval): boolean {
 
 /**
  * Free meeting slots, day by day. A day is offered only when it is after today, has no work
- * (no busy entry of any kind and no 仮キープ day), and still has a 30-minute slot between
- * 10:00 and 22:00 that no other meeting overlaps.
+ * (no busy entry of any kind and no 仮キープ day), and still has a 30-minute step between
+ * 10:00 and 22:00 that no other meeting overlaps. Longer meetings take consecutive free steps.
  */
 export function buildMeetingDays(input: {
   from: string
@@ -75,9 +78,9 @@ export function buildMeetingDays(input: {
     if (input.busy.some((interval) => overlaps(dayStart, dayStart + DAY_MS, interval))) continue
 
     const slots: MeetingSlot[] = []
-    for (let minute = FIRST_START_MINUTE; minute + MEETING_MINUTES <= LAST_END_MINUTE; minute += MEETING_MINUTES) {
+    for (let minute = FIRST_START_MINUTE; minute + STEP_MINUTES <= LAST_END_MINUTE; minute += STEP_MINUTES) {
       const startMs = dayStart + minute * MINUTE_MS
-      const endMs = startMs + MEETING_MINUTES * MINUTE_MS
+      const endMs = startMs + STEP_MINUTES * MINUTE_MS
       if (input.meetings.some((meeting) => overlaps(startMs, endMs, meeting))) continue
       slots.push({ start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString() })
     }
@@ -87,10 +90,32 @@ export function buildMeetingDays(input: {
   return days
 }
 
+export function meetingLengthOf(slot: MeetingSlot): number {
+  return (Date.parse(slot.end) - Date.parse(slot.start)) / MINUTE_MS
+}
+
+export function isMeetingLength(minutes: number): minutes is MeetingLength {
+  return MEETING_LENGTHS.includes(minutes as MeetingLength)
+}
+
+/** Meetings of the given length that fit the free 30-minute steps of a day. */
+export function meetingSlotsOfLength(steps: MeetingSlot[], length: MeetingLength): MeetingSlot[] {
+  const free = new Set(steps.map((step) => Date.parse(step.start)))
+  const stepCount = length / STEP_MINUTES
+  return steps.flatMap((step) => {
+    const start = Date.parse(step.start)
+    for (let index = 1; index < stepCount; index += 1) {
+      if (!free.has(start + index * STEP_MINUTES * MINUTE_MS)) return []
+    }
+    return [{ start: step.start, end: new Date(start + length * MINUTE_MS).toISOString() }]
+  })
+}
+
 export function isOfferedMeetingSlot(days: MeetingDay[], slot: MeetingSlot): boolean {
+  const length = meetingLengthOf(slot)
+  if (!isMeetingLength(length)) return false
   const start = Date.parse(slot.start)
-  const end = Date.parse(slot.end)
-  return days.some((day) => day.slots.some((offered) => Date.parse(offered.start) === start && Date.parse(offered.end) === end))
+  return days.some((day) => meetingSlotsOfLength(day.slots, length).some((offered) => Date.parse(offered.start) === start))
 }
 
 function jstTime(value: string): string {

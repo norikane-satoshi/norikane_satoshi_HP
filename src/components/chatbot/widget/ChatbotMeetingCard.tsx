@@ -21,7 +21,7 @@ function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
 }
 
-/** A meeting-only booking from the chat: pick a free 30-minute slot, then leave contact details. */
+/** A meeting-only booking from the chat: pick a free slot of 30 minutes or 1 hour, then leave contact details. */
 export function ChatbotMeetingCard({ conversationId, onBooked, onClose }: ChatbotMeetingCardProps) {
   const sectionRef = useRef<HTMLElement>(null)
   // One key per card, so a retried send returns the same booking instead of a second one.
@@ -111,7 +111,7 @@ export function ChatbotMeetingCard({ conversationId, onBooked, onClose }: Chatbo
         <div>
           <h2 className="text-base font-semibold text-hp">打ち合わせだけ予約する</h2>
           <p className="mt-2 text-sm text-hp-muted">
-            オンライン（Google Meet・Zoom）か電話で、30分お話しします。空いている時間だけを表示しています。
+            オンライン（Google Meet・Zoom）か電話で、30分か1時間お話しします。空いている時間だけを表示しています。
           </p>
         </div>
         <button type="button" className="shrink-0 text-xs text-hp-muted underline underline-offset-4" onClick={onClose}>

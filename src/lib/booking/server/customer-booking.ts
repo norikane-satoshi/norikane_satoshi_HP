@@ -6,11 +6,12 @@ import { normalizeBookingDateKeys } from "@/lib/booking/domain/form-schema"
 import {
   addDateKeyDays,
   formatMeetingSlot,
+  isMeetingLength,
   isMeetingTitle,
   isOfferedMeetingSlot,
   jstDateKey,
+  meetingLengthOf,
   MEETING_METHODS,
-  MEETING_MINUTES,
   type MeetingMethod,
 } from "@/lib/booking/domain/meeting"
 import {
@@ -413,7 +414,7 @@ export async function changeCustomerBooking(input: {
   const before = view.schedule
   let after: BookingSchedule
   if (before.kind === "meeting") {
-    if (!meeting || Date.parse(meeting.end) - Date.parse(meeting.start) !== MEETING_MINUTES * 60_000) {
+    if (!meeting || !isMeetingLength(meetingLengthOf(meeting))) {
       return { status: 400, body: { error: "invalid_request" } }
     }
     if (meeting.method === "電話" && details.phone.trim() === "") return { status: 400, body: { error: "invalid_request" } }
