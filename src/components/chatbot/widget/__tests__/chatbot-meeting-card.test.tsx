@@ -17,7 +17,7 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 function mockFetch(bookingResponse = jsonResponse({ bookingGroupId: "group_meeting" })) {
-  const fetchMock = vi.fn((url: string) => {
+  const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<unknown>>((url) => {
     if (url === "/api/booking/meeting-slots") return Promise.resolve(jsonResponse({ days: [{ date: "2099-06-10", slots: [SLOT] }] }))
     if (url === "/api/chatbot/create-booking-from-chat") return Promise.resolve(bookingResponse)
     return Promise.resolve(jsonResponse({}))
