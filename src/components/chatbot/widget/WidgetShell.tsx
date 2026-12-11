@@ -1333,7 +1333,6 @@ export function WidgetShell({
   }
 
   const handleMeetingBooked = (content: string) => {
-    setMeetingCardOpen(false)
     appendMessage({ role: "system", content, createdAt: new Date() })
   }
 

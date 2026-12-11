@@ -9,6 +9,7 @@ import { formatMeetingSlot, MEETING_METHODS, type MeetingMethod, type MeetingSlo
 import { isChatbotOperationError, postChatbotJson } from "./api"
 
 const API_PATH = "/api/chatbot/create-booking-from-chat"
+const RECEIPT_TEXT = "確認メールをお送りしました。内容を確認後、接続方法をご連絡します。"
 
 type ChatbotMeetingCardProps = {
   conversationId?: string
@@ -36,6 +37,7 @@ export function ChatbotMeetingCard({ conversationId, onBooked, onClose }: Chatbo
   const [memo, setMemo] = useState("")
   const [agreed, setAgreed] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [booked, setBooked] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   useEffect(() => {
@@ -73,9 +75,8 @@ export function ChatbotMeetingCard({ conversationId, onBooked, onClose }: Chatbo
         selectedSlots: [slot],
         correlationId,
       })
-      onBooked(
-        `打ち合わせの申し込みを受け付けました（${formatMeetingSlot(slot)}・${method}）。確認メールをお送りしました。内容を確認後、接続方法をご連絡します。`,
-      )
+      setBooked(true)
+      onBooked(`打ち合わせの申し込みを受け付けました（${formatMeetingSlot(slot)}・${method}）。${RECEIPT_TEXT}`)
     } catch (error) {
       const code = isChatbotOperationError(error) && error.status !== 401 ? error.message : "unknown"
       setErrorMessage(mapErrorCodeToJa(code))
@@ -86,6 +87,22 @@ export function ChatbotMeetingCard({ conversationId, onBooked, onClose }: Chatbo
     } finally {
       setSubmitting(false)
     }
+  }
+
+  // The receipt stays in the card, where the customer is looking; the chat history gets a copy.
+  if (booked && slot) {
+    return (
+      <section ref={sectionRef} className="glass-card min-w-0 space-y-3 p-5" aria-label="打ち合わせの予約" role="status">
+        <h2 className="text-base font-semibold text-hp">打ち合わせの申し込みを受け付けました</h2>
+        <p className="text-sm font-semibold text-hp">
+          {formatMeetingSlot(slot)}・{method}
+        </p>
+        <p className="text-sm text-hp-muted">{RECEIPT_TEXT}</p>
+        <button type="button" className="glass-btn px-4 py-2 text-sm" onClick={onClose}>
+          閉じる
+        </button>
+      </section>
+    )
   }
 
   return (

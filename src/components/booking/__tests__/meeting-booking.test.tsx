@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { BookingConfirm } from "@/components/booking/booking-confirm"
 import { BookingDone } from "@/components/booking/booking-done"
+import { BookingFooter } from "@/components/booking/booking-footer"
 import { BookingForm } from "@/components/booking/booking-form"
 import { MeetingSlotPicker } from "@/components/booking/meeting-slot-picker"
 import { createDefaultBookingFormData } from "@/lib/booking/domain/form-schema"
@@ -85,6 +86,12 @@ describe("meeting-only booking screens", () => {
     expect(screen.getByText("方法")).toBeInTheDocument()
     expect(screen.getAllByText("2099/06/10(水) 14:00〜14:30")).toHaveLength(2)
     expect(screen.queryByText("納期(任意)")).not.toBeInTheDocument()
+  })
+
+  it("labels the send button as a meeting request", () => {
+    render(<BookingFooter step="confirm" canGoNext meeting onBack={vi.fn()} onNext={vi.fn()} onReset={vi.fn()} />)
+
+    expect(screen.getByRole("button", { name: "打ち合わせを申し込む" })).toBeInTheDocument()
   })
 
   it("tells the customer the meeting was received and how they will hear back", () => {

@@ -452,6 +452,7 @@ export function BookingSection({
         step={step}
         canGoNext={canGoNext}
         submitting={step === "confirm" && submitting}
+        meeting={meeting}
         onBack={() => goToStep(getPreviousStep(step))}
         onNext={() => {
           if (step === "confirm") {

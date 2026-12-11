@@ -42,10 +42,26 @@ export function BookingDone({
 
   return (
     <div className="booking-done glass-card-sm">
-      <h2 className="booking-done__title">{meetingSlot ? "打ち合わせの申し込みを受け付けました" : "日程相談を受け付けました"}</h2>
+      {/* Headings keep Japanese words whole (keep-all), so the longer meeting title gets explicit break points. */}
+      <h2 className="booking-done__title">
+        {meetingSlot ? (
+          <>
+            打ち合わせの<wbr />申し込みを<wbr />受け付けました
+          </>
+        ) : (
+          "日程相談を受け付けました"
+        )}
+      </h2>
       <p className="text-hp-muted">{receiptText}</p>
       <span className="glass-badge booking-done__slot">
-        {meetingSlot ? `${formatMeetingSlot(meetingSlot)}（${meetingMethod}）` : formatSlots(selectedSlots, requestedDateSelection)}
+        {meetingSlot ? (
+          <>
+            {formatMeetingSlot(meetingSlot)}
+            <wbr />（{meetingMethod}）
+          </>
+        ) : (
+          formatSlots(selectedSlots, requestedDateSelection)
+        )}
       </span>
     </div>
   )

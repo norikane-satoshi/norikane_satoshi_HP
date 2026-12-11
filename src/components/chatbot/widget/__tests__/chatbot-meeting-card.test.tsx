@@ -107,7 +107,7 @@ describe("ChatbotMeetingCard", () => {
 })
 
 describe("WidgetShell meeting booking", () => {
-  it("opens the meeting card from the chat and leaves the receipt in the conversation", async () => {
+  it("opens the meeting card from the chat, shows the receipt in place and keeps a copy in the conversation", async () => {
     mockFetch()
     render(<WidgetShell onMinimize={vi.fn()} />)
 
@@ -115,8 +115,12 @@ describe("WidgetShell meeting booking", () => {
     await fillMeeting()
     fireEvent.click(screen.getByRole("button", { name: /で申し込む/ }))
 
-    expect(await screen.findByText(/打ち合わせの申し込みを受け付けました（2099\/06\/10\(水\) 14:00〜14:30・Zoom）/)).toBeInTheDocument()
-    expect(screen.queryByRole("region", { name: "打ち合わせの予約" })).not.toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "打ち合わせの申し込みを受け付けました" })).toBeInTheDocument()
+    expect(screen.getByText("2099/06/10(水) 14:00〜14:30・Zoom")).toBeInTheDocument()
+    expect(screen.getByText(/打ち合わせの申し込みを受け付けました（2099\/06\/10\(水\) 14:00〜14:30・Zoom）/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }))
+    expect(screen.queryByRole("heading", { name: "打ち合わせの申し込みを受け付けました" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "打ち合わせだけ予約する（30分）" })).toBeInTheDocument()
   })
 })
