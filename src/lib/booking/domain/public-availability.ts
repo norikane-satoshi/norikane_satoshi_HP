@@ -62,10 +62,6 @@ function parseDateKey(dateKey: string): { year: number; month: number; day: numb
   return { year: Number(year), month: Number(month), day: Number(day) }
 }
 
-function dateKeyFromUtcDate(date: Date): string {
-  return toDateKey(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate())
-}
-
 function addMonths(month: string, months: number): string {
   const [year = "0", monthNumber = "1"] = month.split("-")
   const date = new Date(Date.UTC(Number(year), Number(monthNumber) - 1 + months, 1))

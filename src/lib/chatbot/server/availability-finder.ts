@@ -1,3 +1,4 @@
+import { jstDateKey } from "@/lib/booking/domain/meeting"
 import type { CandidateWindow, JobContext, WorkflowEstimate } from "@/lib/chatbot/domain"
 
 
@@ -108,13 +109,13 @@ export async function findPreferredDateCalendar(args: Omit<CandidateSearchArgs, 
       .map((candidate) => ({
         start: candidate.start.toISOString(),
         end: candidate.end.toISOString(),
-        label: `${formatJstDate(candidate.start)} 単日`,
+        label: `${jstDateKey(candidate.start)} 単日`,
         available: true,
         note: [
           `busyRatio=${candidate.busyRatio.toFixed(2)}`,
           deadline ? `deadlineSlackDays=${candidate.deadlineSlackDays.toFixed(1)}` : null,
           "attendanceConflicts=0",
-          tentativeDateKeySet.has(formatJstDate(candidate.start)) ? "tentative=true" : null,
+          tentativeDateKeySet.has(jstDateKey(candidate.start)) ? "tentative=true" : null,
         ].filter(Boolean).join("; "),
       })),
     busyDateKeys: busyDateKeysFromIntervals(normalizedBusyIntervals, busyFrom, searchTo),
@@ -318,8 +319,8 @@ function scoreWindow(args: {
 }
 
 function withinJstDateKeyRange(dateKeys: string[], from: Date, to: Date): string[] {
-  const fromKey = formatJstDate(from)
-  const toKey = formatJstDate(to)
+  const fromKey = jstDateKey(from)
+  const toKey = jstDateKey(to)
   return [...new Set(
     dateKeys.filter((dateKey) => (
       DATE_KEY_PATTERN.test(dateKey) && dateKey >= fromKey && dateKey < toKey
@@ -358,7 +359,7 @@ function busyDateKeysFromIntervals(intervals: Interval[], from: Date, to: Date):
     ) {
       const day = { start: cursor, end: addJstDays(cursor, 1) }
       if (overlaps(day, interval) && overlaps(day, { start: from, end: to })) {
-        keys.add(formatJstDate(cursor))
+        keys.add(jstDateKey(cursor))
       }
     }
   }
@@ -397,13 +398,4 @@ function getJstDateParts(date: Date): { year: number; month: number; day: number
     month: jstDateValue.getUTCMonth() + 1,
     day: jstDateValue.getUTCDate(),
   }
-}
-
-function formatJstDate(date: Date): string {
-  const parts = getJstDateParts(date)
-  return [
-    String(parts.year),
-    String(parts.month).padStart(2, "0"),
-    String(parts.day).padStart(2, "0"),
-  ].join("-")
 }

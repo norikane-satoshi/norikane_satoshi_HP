@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
+import { jstDateKey } from "@/lib/booking/domain/meeting"
 import { respondInternalError } from "@/lib/api/server/error-response"
 import { findPreferredDateCalendar } from "@/lib/chatbot/server/availability-finder"
 import { deadlineForScheduling, isValidDeadlineInput } from "@/lib/chatbot/domain/deadline"
@@ -12,41 +13,6 @@ const requestSchema = z.object({
   month: z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])$/),
   dueDate: z.string().refine((value) => isValidDeadlineInput(value)).optional(),
 })
-
-const JST_OFFSET_MS = 9 * 60 * 60 * 1000
-
-function jstDateKey(value: Date): string {
-  const jst = new Date(value.getTime() + JST_OFFSET_MS)
-  return [
-    String(jst.getUTCFullYear()),
-    String(jst.getUTCMonth() + 1).padStart(2, "0"),
-    String(jst.getUTCDate()).padStart(2, "0"),
-  ].join("-")
-}
-
-function parsedDateTime(value: string): Date | null {
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? new Date(`${value}T00:00:00.000+09:00`)
-    : new Date(value)
-  return Number.isNaN(date.getTime()) ? null : date
-}
-
-function laterIsoDate(left: string, right?: string): string {
-  if (!right) return left
-  const leftDate = parsedDateTime(left)
-  const rightDate = parsedDateTime(right)
-
-  if (!leftDate || !rightDate) return left
-  return rightDate.getTime() > leftDate.getTime() ? right : left
-}
-
-function latestIsoDate(first: string, ...rest: Array<string | undefined>): string {
-  let latest = first
-  for (const value of rest) {
-    latest = laterIsoDate(latest, value)
-  }
-  return latest
-}
 
 export async function POST(request: NextRequest) {
   let raw: unknown
@@ -69,10 +35,12 @@ export async function POST(request: NextRequest) {
 
   try {
     const now = new Date()
+    const first = `${parsed.data.month}-01`
+    const today = jstDateKey(now)
     const calendar = await findPreferredDateCalendar({
       desiredDeadline: deadlineForScheduling(parsed.data.dueDate),
-      notBefore: latestIsoDate(`${parsed.data.month}-01`, jstDateKey(now)),
-      busyFrom: `${parsed.data.month}-01`,
+      notBefore: first > today ? first : today,
+      busyFrom: first,
       now,
       lookaheadWeeks: 9,
       candidateLimit: 31,
