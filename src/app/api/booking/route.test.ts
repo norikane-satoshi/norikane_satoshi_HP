@@ -101,6 +101,7 @@ async function loadPost() {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     bookingGroup: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       findUnique: vi.fn().mockResolvedValue(null),
       create: vi.fn().mockResolvedValue({
         id: "clwxyz123abc",
@@ -278,7 +279,7 @@ describe("POST /api/booking Saga", () => {
   it("returns pending_reconcile and logs AdminActionLog when DB confirm fails after GCal success", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     const route = await loadPost()
-    route.prisma.bookingGroup.update.mockRejectedValue(new Error("db down"))
+    route.prisma.bookingGroup.updateMany.mockRejectedValue(new Error("db down"))
 
     const response = await route.POST(request(validBooking()))
 

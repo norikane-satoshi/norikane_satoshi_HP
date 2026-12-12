@@ -105,6 +105,13 @@ describe("POST /api/booking/history/claim", () => {
     expect(mocks.sendChatBookingClaimEmail).not.toHaveBeenCalled()
   })
 
+  it.each(["limitByIp", "rateLimited"] as const)("does not schedule mail when %s is unavailable", async limit => {
+    mocks[limit].mockResolvedValue({ limited: true, response: new Response(null, { status: 503 }) })
+    expect((await POST(request({ email: "client@example.com" }))).status).toBe(503)
+    expect(mocks.after).not.toHaveBeenCalled()
+    expect(mocks.sendChatBookingClaimEmail).not.toHaveBeenCalled()
+  })
+
   it("stops at the rate limits", async () => {
     const limited = new Response(null, { status: 429 })
     mocks.rateLimited.mockResolvedValue({ limited: true, response: limited })

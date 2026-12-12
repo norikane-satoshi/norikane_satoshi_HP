@@ -19,7 +19,10 @@ async function findClaimable(tx: Prisma.TransactionClient, email: string, issued
   })
   if (!anonymous) return null
   const candidates = await tx.bookingGroup.findMany({
-    where: { customerId: anonymous.id, originatedFrom: "chatbot", teamId: null,
+    where: {
+      customerId: anonymous.id,
+      originatedFrom: "chatbot",
+      teamId: null,
       ...(issuedAt && { createdAt: { lte: issuedAt } }),
     },
     select: { id: true, customerEmail: true },

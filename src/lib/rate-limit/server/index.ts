@@ -94,15 +94,16 @@ export async function rateLimited(
 ): Promise<RateLimitDecision> {
   const headers = new Headers()
   const limiter = rateLimiters[limiterName]
+  const claim = limiterName === "chatClaimIp" || limiterName === "chatClaimEmail"
   function unavailable(): RateLimitDecision {
-    if (limiterName !== "chatClaimIp" && limiterName !== "chatClaimEmail") return { limited: false, headers }
+    if (!claim) return { limited: false, headers }
     return { limited: true, headers, response: NextResponse.json({ error: "rate_limit_unavailable" }, { status: 503 }) }
   }
   if (!limiter) return unavailable()
 
   try {
     const result = await limiter.limit(identifier)
-    if (result.reason === "timeout") return unavailable()
+    if (claim && result.reason === "timeout") return unavailable()
     headers.set("X-RateLimit-Limit", String(result.limit))
     headers.set("X-RateLimit-Remaining", String(result.remaining))
     headers.set("X-RateLimit-Reset", String(result.reset))
