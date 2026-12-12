@@ -4,9 +4,9 @@
  * Notion 記事ページに「__preview__:<slug>」キャプション付き image block として
  * 冪等に同期する。
  *
- * 流れ (各 slug ごと):
+ * 流れ (ページごと):
  *   1. 対象ページの blocks を全 list
- *   2. 既存 image block で caption が `__preview__:<slug>` で始まるものを検索
+ *   2. 各 slug の既存 image block で caption が `__preview__:<slug>` で始まるものを検索
  *      - 存在すれば → 既存 block を archive (delete) してから新しい block を挿入し直す
  *        (Notion file_upload は block の image.file を差し替える update API がない
  *         ため、新規 upload + 旧ブロック削除の付け替えで「同じ位置に最新 PNG」を
@@ -302,29 +302,23 @@ async function syncOneSlug({ pageId, slug, dryRun, noArchive, blocks }) {
   }
 }
 
-async function syncOnePage({ pageId, slugs, dryRun, noArchive }) {
+export async function syncOnePage({ pageId, slugs, dryRun, noArchive }) {
   const targetSlugs = slugs?.length ? slugs : ARTICLE_PAGES[pageId]?.diagrams
   if (!targetSlugs) {
     throw new Error(
       `no slug list for page-id ${pageId}; pass --slug explicitly or use a known article page`,
     )
   }
-  // marker / preview block のスキャンは 1 回 list する。Sync 中に list を逐次
-  // 取り直すと block index がずれて二重挿入リスクがあるため、初回 list の
-  // marker/preview 構造に対して順次 patch を発行する。
-  const initialBlocks = await listAllChildren(pageId)
+  let blocks = await listAllChildren(pageId)
+  const initialCount = blocks.length
   const results = []
   for (const slug of targetSlugs) {
-    // archive→insert を直前 list ではなく初回 list 基準にしないため、
-    // 各 slug ごとに最新の blocks を取り直す (preview block 番号がずれるため)
-    const blocks = await listAllChildren(pageId)
-    const r = await syncOneSlug({ pageId, slug, dryRun, noArchive, blocks })
-    results.push(r)
+    const result = await syncOneSlug({ pageId, slug, dryRun, noArchive, blocks })
+    results.push(result)
+    if (result.ok && !dryRun && !result.skipped) blocks = await listAllChildren(pageId)
   }
-  // 冪等性検証: 再 list して preview 数 = slug 数を確認
-  const verify = await listAllChildren(pageId)
   const previewCounts = {}
-  for (const b of verify) {
+  for (const b of blocks) {
     if (b.type !== "image") continue
     const cap = imageCaptionPlain(b)
     const m = /^__preview__:([a-z0-9-]+)$/.exec(cap)
@@ -332,8 +326,8 @@ async function syncOnePage({ pageId, slugs, dryRun, noArchive }) {
   }
   return {
     page_id: pageId,
-    initial_block_count: initialBlocks.length,
-    final_block_count: verify.length,
+    initial_block_count: initialCount,
+    final_block_count: blocks.length,
     preview_counts: previewCounts,
     results,
   }
@@ -355,7 +349,9 @@ async function main() {
   process.stdout.write(JSON.stringify({ ok: true, ...r }, null, 2) + "\n")
 }
 
-main().catch((e) => {
-  process.stderr.write(`FAIL: ${e.message}\n`)
-  process.exit(1)
-})
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => {
+    process.stderr.write(`FAIL: ${e.message}\n`)
+    process.exit(1)
+  })
+}
