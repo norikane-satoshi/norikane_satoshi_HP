@@ -1,5 +1,7 @@
 import { hasLockedDate } from "./requested-date-conflict"
 import { invalidateCalendarFreeBusyCache } from "./calendar-free-busy/free-busy"
+import type { AccessibleBooking, EditableBookingDetails } from "./edit-access"
+import { calendarBookingSummary } from "@/lib/booking/domain/calendar-summary"
 import { z } from "zod"
 
 import { formatBookingSlot, formatRequestedBookingDates } from "@/lib/booking/domain/booking-display"
@@ -23,6 +25,7 @@ import {
   buildRequestedDateCalendarEventIntents,
   cancelBookingGroupCalendarEvents,
   replaceBookingGroupCalendarEventIntents,
+  syncBookingGroupCalendarEvents,
   settleBookingGroupCancellation,
   type BookingCalendarEventIntent,
 } from "@/lib/booking/server/calendar-event-lifecycle"
@@ -31,7 +34,7 @@ import { createDescription, createSummary } from "@/lib/booking/server/create-bo
 import { sendBookingOwnerNotification } from "@/lib/booking/server/email"
 import { bookingExternalWritesEnabled } from "@/lib/booking/server/external-write-policy"
 import { findMeetingDays } from "@/lib/booking/server/meeting-slots"
-import { CALENDAR_TOKEN_USER_ID, getCalendarEvent } from "@/lib/google-calendar/server"
+import { CALENDAR_TOKEN_USER_ID, getCalendarEvent, updateCalendarEvent } from "@/lib/google-calendar/server"
 import { prisma } from "@/lib/prisma"
 
 /**
@@ -139,7 +142,7 @@ function dateKeysBetween(start: string, endExclusive: string): string[] {
 }
 
 /** What was booked. A meeting carries its method in the calendar title it was created with. */
-export function bookingSchedule(group: BookingGroupRecord): BookingSchedule {
+export function bookingSchedule(group: Pick<BookingGroupRecord, "timeSlots"> & Pick<AccessibleBooking, "calendarEvents">): BookingSchedule {
   const events = activeEvents(group)
   const slots = group.timeSlots.map((slot) => ({ start: slot.startTime.toISOString(), end: slot.endTime.toISOString() }))
   const method = events.map(event => meetingMethodFromTitle(event.summary)).find(Boolean)
@@ -316,7 +319,7 @@ export const customerChangeSchema = z.object({
 export type CustomerChange = z.infer<typeof customerChangeSchema>
 type ChangeResult = { status: number; body: Record<string, unknown> }
 
-function currentDetails(group: BookingGroupRecord): CustomerChange["details"] {
+function currentDetails(group: Pick<BookingGroupRecord, "projectTitle" | "contactName" | "companyName" | "phone" | "memo">): CustomerChange["details"] {
   return {
     projectTitle: group.projectTitle,
     contactName: group.contactName,
@@ -331,7 +334,7 @@ function nullable(value: string): string | null {
 }
 
 /** The same calendar text as a new booking, so the owner reads a changed booking the same way. */
-function calendarInput(group: BookingGroupRecord, details: CustomerChange["details"], schedule: BookingSchedule): BookingApiInput {
+function calendarInput(group: Pick<BookingGroupRecord, "customerEmail" | "dueDate">, details: CustomerChange["details"], schedule: BookingSchedule): BookingApiInput {
   return {
     ...details,
     dueDate: group.dueDate ?? "",
@@ -396,6 +399,67 @@ async function calendarAccess(): Promise<{ calendarId: string; accessToken: stri
   if (!calendarId) return null
   const { token } = await getCachedCalendarAccessToken(CALENDAR_TOKEN_USER_ID)
   return { calendarId, accessToken: token }
+}
+
+type SlotEdit = Partial<Pick<EditableBookingDetails, "projectTitle" | "contactName" | "companyName" | "phone" | "memo" | "dueDate">>
+  & { bufferBeforeHours?: number; bufferAfterHours?: number }
+
+export async function editSlotBooking(booking: AccessibleBooking, data: SlotEdit) {
+  const { bookingGroupId: id, calendarEvents, gcalEventId } = booking
+  const events = activeEvents(booking)
+  const resize = data.bufferBeforeHours !== undefined || data.bufferAfterHours !== undefined
+  const details = { ...booking.details, ...data }
+  const timeSlots = booking.timeSlots.map(slot => ({
+    ...slot, startTime: new Date(slot.startTime), endTime: new Date(slot.endTime),
+  }))
+  const schedule = bookingSchedule({ timeSlots, calendarEvents })
+  const input = calendarInput(details, currentDetails(details), schedule)
+  const oldTitle = createSummary(calendarInput(booking.details, currentDetails(booking.details), schedule))
+  const title = createSummary(input)
+  const description = createDescription(input)
+
+  if (!calendarEvents.length) {
+    // Older bookings have just a single Google ID and no local event to reconcile.
+    const updated = await prisma.bookingGroup.update({ where: { id }, data })
+    if (!gcalEventId) return "ok"
+    const slot = booking.timeSlots.find(item => item.id === booking.bookingId)
+    const calendar = await calendarAccess()
+    if (!calendar || !slot) return "unavailable"
+    const target = { ...calendar, eventId: gcalEventId }
+    const existing = resize ? null : await getCalendarEvent(target)
+    await updateCalendarEvent({
+      ...target, bookingGroupId: id, customerName: details.contactName, customerCompany: details.companyName ?? "",
+      start: existing?.start ?? slot.startTime, end: existing?.end ?? slot.endTime,
+      ...(resize ? { bufferBeforeHours: updated.bufferBeforeHours, bufferAfterHours: updated.bufferAfterHours }
+        : { summary: calendarBookingSummary(title, existing?.notionTaskType), description, dateOnly: existing?.dateOnly }),
+    })
+    return "ok"
+  }
+
+  if (!events.length) return "conflict"
+  const changed = await prisma.$transaction(async tx => {
+    const result = await tx.bookingGroup.updateMany({ where: { id, updatedAt: booking.updatedAt }, data })
+    if (!result.count) return false
+    for (const event of events) {
+      const previous = calendarBookingSummary(oldTitle, event.notionTaskType)
+      const suffix = event.summary.startsWith(previous) ? event.summary.slice(previous.length) : ""
+      await tx.bookingCalendarEvent.update({
+        where: { eventId: event.eventId, bookingGroupId: id, status: event.status },
+        data: {
+          status: "PENDING_UPDATE", lastErrorCode: null,
+          ...(!resize && { summary: calendarBookingSummary(title + suffix, event.notionTaskType), description }),
+        },
+      })
+    }
+    return true
+  })
+  if (!changed) return "conflict"
+  const calendar = await calendarAccess().catch(() => null)
+  if (!calendar) return "pending"
+  const results = await syncBookingGroupCalendarEvents({
+    bookingGroupId: id, eventIds: events.map(event => event.eventId), ...calendar,
+  })
+  return results.length === events.length && results.every(result => result.ok) ? "ok" : "pending"
 }
 
 /** Change a booking's details and schedule from the booking history, then tell the owner. */

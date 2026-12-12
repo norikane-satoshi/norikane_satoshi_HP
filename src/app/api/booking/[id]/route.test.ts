@@ -279,6 +279,9 @@ describe("/api/booking/[id] access control", () => {
     }), context())
 
     expect(response.status).toBe(200)
+    expect(route.updateCalendarEvent).toHaveBeenCalledWith(expect.objectContaining({
+      eventId: "gcal_1", summary: expect.stringContaining("Updated Project"), description: expect.stringContaining("Updated Memo"),
+    }))
     expect(route.prisma.bookingGroup.update).toHaveBeenCalledWith({
       where: { id: "group_1" },
       data: {

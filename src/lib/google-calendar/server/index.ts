@@ -37,6 +37,8 @@ export type CalendarBusyEventWithBuffer = CalendarBusySlot & {
 export type CalendarTentativeHoldEvent = CalendarBusySlot
 
 export type CalendarEventWriteInput = {
+  bufferBeforeHours?: number | null
+  bufferAfterHours?: number | null
   calendarId: string
   summary: string
   description: string
@@ -451,6 +453,8 @@ export async function createCalendarEvent(input: CalendarEventWriteInput): Promi
         extendedProperties: {
           private: {
             source: "hp-booking",
+            ...(Number.isFinite(input.bufferBeforeHours) ? { bufferBeforeHours: String(input.bufferBeforeHours) } : {}),
+            ...(Number.isFinite(input.bufferAfterHours) ? { bufferAfterHours: String(input.bufferAfterHours) } : {}),
             ...(input.bookingGroupId ? { booking_group_id: input.bookingGroupId } : {}),
             ...(input.notionTaskType ? { notion_task_type: input.notionTaskType } : {}),
             ...(input.customerName !== undefined ? { customer_name: input.customerName } : {}),

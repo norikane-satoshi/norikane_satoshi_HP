@@ -8,7 +8,7 @@ import { enforceBodyLimit } from "@/lib/api/server/body-limit"
 import { isAdmin } from "@/lib/auth/server/is-admin"
 import { findConflictingBookings } from "@/lib/booking/server/conflicts"
 import { activeEvents } from "@/lib/booking/server/calendar-event-rules"
-import { readConfirmed } from "@/lib/booking/server/customer-booking"
+import { editSlotBooking, readConfirmed } from "@/lib/booking/server/customer-booking"
 import { findAccessibleSlot, type AccessibleBooking } from "@/lib/booking/server/edit-access"
 import { cancelBookingGroupCalendarEvents } from "@/lib/booking/server/calendar-event-lifecycle"
 import { sendBookingTimeChangedEmail } from "@/lib/booking/server/email"
@@ -212,6 +212,21 @@ export async function PATCH(
     return NextResponse.json({ error: "invalid_request" }, { status: 400 })
   }
 
+  async function applyEdit(data: Parameters<typeof editSlotBooking>[1]) {
+    try {
+      const outcome = await editSlotBooking(booking, data)
+      if (outcome === "conflict") return NextResponse.json({ error: "booking_not_changeable" }, { status: 409 })
+      if (outcome === "unavailable") return NextResponse.json({ error: "calendar_unavailable" }, { status: 503 })
+      invalidateBookingFreeBusyCaches(booking, userId)
+      if (outcome === "pending") {
+        return NextResponse.json({ status: "pending_reconcile", bookingGroupId: booking.bookingGroupId }, { status: 202 })
+      }
+      return null
+    } catch {
+      return NextResponse.json({ error: "calendar_update_failed" }, { status: 502 })
+    }
+  }
+
   if (raw.action === "update_details") {
     const data: {
       projectTitle?: string
@@ -242,14 +257,12 @@ export async function PATCH(
       }
     }
 
-    const updated = await prisma.bookingGroup.update({
-      where: { id: booking.bookingGroupId },
-      data,
-    })
+    const response = await applyEdit(data)
+    if (response) return response
     return NextResponse.json({
       status: "ok",
       action: "update_details",
-      bookingGroupId: updated.id,
+      bookingGroupId: booking.bookingGroupId,
     })
   }
 
@@ -267,48 +280,20 @@ export async function PATCH(
     if (!currentSlot) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 })
     }
-    const slotStart = new Date(currentSlot.startTime)
-    const slotEnd = new Date(currentSlot.endTime)
     const bufferMs = raw.hours * 60 * 60 * 1000
-    const bufferStart = raw.side === "before" ? new Date(slotStart.getTime() - bufferMs) : slotEnd
-    const bufferEnd = raw.side === "before" ? slotStart : new Date(slotEnd.getTime() + bufferMs)
-    const conflicts = await findConflictingBookings(bufferStart, bufferEnd, { excludeBookingId: booking.bookingId })
-    if (conflicts.length > 0) {
-      return NextResponse.json({ error: "slot_taken" }, { status: 409 })
-    }
-
-    const updatedGroup = await prisma.bookingGroup.update({
-      where: { id: booking.bookingGroupId },
-      data: raw.side === "before"
-        ? { bufferBeforeHours: raw.hours }
-        : { bufferAfterHours: raw.hours },
-    })
-
-    const calendarId = process.env.GOOGLE_CALENDAR_BUSY_SOURCE_ID
-    if (calendarId && booking.gcalEventId) {
-      try {
-        const { token } = await getCachedCalendarAccessToken(CALENDAR_TOKEN_USER_ID)
-        await updateCalendarEvent({
-          calendarId,
-          eventId: booking.gcalEventId,
-          bookingGroupId: booking.bookingGroupId,
-          customerName: booking.details.contactName,
-          customerCompany: booking.details.companyName ?? "",
-          accessToken: token,
-          start: currentSlot.startTime,
-          end: currentSlot.endTime,
-          bufferBeforeHours: updatedGroup.bufferBeforeHours,
-          bufferAfterHours: updatedGroup.bufferAfterHours,
-        })
-      } catch (error) {
-        console.error(
-          `[booking resize buffer gcal update failed] bookingId=${id} eventId=${booking.gcalEventId} error=${error instanceof Error ? error.message : String(error)}`,
-        )
-        return NextResponse.json({ error: "calendar_update_failed" }, { status: 502 })
+    for (const slot of booking.timeSlots) {
+      const slotStart = new Date(slot.startTime)
+      const slotEnd = new Date(slot.endTime)
+      const bufferStart = raw.side === "before" ? new Date(slotStart.getTime() - bufferMs) : slotEnd
+      const bufferEnd = raw.side === "before" ? slotStart : new Date(slotEnd.getTime() + bufferMs)
+      const conflicts = await findConflictingBookings(bufferStart, bufferEnd, { excludeBookingId: slot.id })
+      if (conflicts.length > 0) {
+        return NextResponse.json({ error: "slot_taken" }, { status: 409 })
       }
     }
 
-    invalidateBookingFreeBusyCaches(booking, userId)
+    const response = await applyEdit(raw.side === "before" ? { bufferBeforeHours: raw.hours } : { bufferAfterHours: raw.hours })
+    if (response) return response
 
     return NextResponse.json({
       status: "ok",

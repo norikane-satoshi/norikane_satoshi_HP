@@ -40,7 +40,13 @@ export type BookingCalendarEventIntent = {
 }
 
 /** What the calendar entry carries from its booking, besides the entry itself. */
-type CalendarGroupFields = { customerName?: string; customerCompany?: string; notionContext?: NotionContext }
+type CalendarGroupFields = {
+  customerName?: string
+  customerCompany?: string
+  notionContext?: NotionContext
+  bufferBeforeHours?: number | null
+  bufferAfterHours?: number | null
+}
 
 /** IB_仕事's 文脈: where the owner is for the booking. Other 文脈 tags on the row are left to the owner. */
 export type NotionContext = "ホーム" | "オフィス" | "外出"
@@ -291,10 +297,12 @@ export async function syncCalendarEventIntent(input: {
 
     const group = await prisma.bookingGroup.findUnique({
       where: { id: event.bookingGroupId },
-      select: { contactName: true, companyName: true, memo: true },
+      select: { contactName: true, companyName: true, memo: true, bufferBeforeHours: true, bufferAfterHours: true },
     })
     const groupFields: CalendarGroupFields = group
       ? {
+          bufferBeforeHours: group.bufferBeforeHours,
+          bufferAfterHours: group.bufferAfterHours,
           customerName: group.contactName,
           customerCompany: group.companyName ?? "",
           notionContext: bookingNotionContext(event.summary, group.memo),
