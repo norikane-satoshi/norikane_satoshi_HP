@@ -3,9 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
+  writesEnabled: vi.fn(),
   claimChatBookingsForEmail: vi.fn(),
 }))
 
+vi.mock("@/lib/booking/server/external-write-policy", async (original) => ({
+  ...await original<typeof import("@/lib/booking/server/external-write-policy")>(),
+  bookingExternalWritesEnabled: mocks.writesEnabled,
+}))
 vi.mock("@/auth", () => ({ auth: mocks.auth }))
 vi.mock("@/lib/booking/server/claim-chat-bookings", () => ({ claimChatBookingsForEmail: mocks.claimChatBookingsForEmail }))
 
@@ -19,12 +24,19 @@ function open(token: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.writesEnabled.mockReturnValue(true)
   vi.stubEnv("AUTH_SECRET", "secret")
   mocks.auth.mockResolvedValue({ user: { id: "line_user" } })
   mocks.claimChatBookingsForEmail.mockResolvedValue(1)
 })
 
 describe("GET /api/booking/history/claim/[token]", () => {
+  it("does not modify bookings or send mail with external writes disabled", async () => {
+    mocks.writesEnabled.mockReturnValue(false)
+    await open(createChatClaimToken({ userId: "line_user", email: "client@example.com" }))
+    expect(mocks.claimChatBookingsForEmail).not.toHaveBeenCalled()
+  })
+
   it("adds the address's chat bookings to the account that asked, then shows the list", async () => {
     const response = await open(createChatClaimToken({ userId: "line_user", email: "client@example.com" }))
     expect(mocks.claimChatBookingsForEmail).toHaveBeenCalledWith("line_user", "client@example.com")

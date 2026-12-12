@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
+  writesEnabled: vi.fn(),
   cancelCustomerBooking: vi.fn(),
   changeCustomerBooking: vi.fn(),
   cancelBookingGroupCalendarEvents: vi.fn(),
@@ -11,6 +12,10 @@ const mocks = vi.hoisted(() => ({
   isAdmin: vi.fn(),
 }))
 
+vi.mock("@/lib/booking/server/external-write-policy", async (original) => ({
+  ...await original<typeof import("@/lib/booking/server/external-write-policy")>(),
+  bookingExternalWritesEnabled: mocks.writesEnabled,
+}))
 vi.mock("@/auth", () => ({ auth: mocks.auth }))
 vi.mock("@/lib/auth/server/is-admin", () => ({ isAdmin: mocks.isAdmin }))
 vi.mock("@/lib/booking/server/customer-booking", async (importOriginal) => ({
@@ -39,6 +44,7 @@ const change = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.writesEnabled.mockReturnValue(true)
   vi.stubEnv("GOOGLE_CALENDAR_BUSY_SOURCE_ID", "calendar_1")
   mocks.auth.mockResolvedValue({ user: { id: "user_1", email: "client@example.com" } })
   mocks.isAdmin.mockReturnValue(false)
@@ -47,6 +53,15 @@ beforeEach(() => {
 })
 
 describe("/api/booking-groups/[id]", () => {
+  it("does not modify bookings or send mail with external writes disabled", async () => {
+    mocks.writesEnabled.mockReturnValue(false)
+    const url = "http://localhost/api/booking-groups/group_1"
+    expect((await DELETE(new NextRequest(url, { method: "DELETE" }), context)).status).toBe(503)
+    expect((await PATCH(new NextRequest(url, { method: "PATCH", body: JSON.stringify(change) }), context)).status).toBe(503)
+    expect(mocks.cancelCustomerBooking).not.toHaveBeenCalled()
+    expect(mocks.changeCustomerBooking).not.toHaveBeenCalled()
+  })
+
   it("cancels as the signed-in customer", async () => {
     const response = await DELETE(new NextRequest("http://localhost/api/booking-groups/group_1", { method: "DELETE" }), context)
     expect(response.status).toBe(200)

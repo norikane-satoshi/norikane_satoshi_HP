@@ -4,12 +4,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   after: vi.fn(),
   auth: vi.fn(),
+  writesEnabled: vi.fn(),
   hasClaimableChatBookings: vi.fn(),
   sendChatBookingClaimEmail: vi.fn(),
   limitByIp: vi.fn(),
   rateLimited: vi.fn(),
 }))
 
+vi.mock("@/lib/booking/server/external-write-policy", async (original) => ({
+  ...await original<typeof import("@/lib/booking/server/external-write-policy")>(),
+  bookingExternalWritesEnabled: mocks.writesEnabled,
+}))
 vi.mock("@/auth", () => ({ auth: mocks.auth }))
 vi.mock("@/lib/booking/server/claim-chat-bookings", () => ({ hasClaimableChatBookings: mocks.hasClaimableChatBookings }))
 vi.mock("@/lib/booking/server/email", () => ({ sendChatBookingClaimEmail: mocks.sendChatBookingClaimEmail }))
@@ -41,6 +46,7 @@ function request(body: unknown) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.writesEnabled.mockReturnValue(true)
   vi.stubEnv("AUTH_SECRET", "secret")
   vi.stubEnv("AUTH_URL", "https://norikane.studio")
   mocks.auth.mockResolvedValue({ user: { id: "line_user" } })
@@ -50,6 +56,12 @@ beforeEach(() => {
 })
 
 describe("POST /api/booking/history/claim", () => {
+  it("does not modify bookings or send mail with external writes disabled", async () => {
+    mocks.writesEnabled.mockReturnValue(false)
+    expect((await POST(request({ email: "client@example.com" }))).status).toBe(503)
+    expect(mocks.after).not.toHaveBeenCalled()
+  })
+
   it("mails a link on the site's own address for this account and address", async () => {
     const response = await POST(request({ email: " Client@Example.com " }))
     expect(response.status).toBe(200)

@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server"
 
 import { auth } from "@/auth"
+import { bookingExternalWritesEnabled, BOOKING_EXTERNAL_WRITES_DISABLED } from "@/lib/booking/server/external-write-policy"
+import { isChatbotDiagnosticRequest } from "@/lib/chatbot/server/diagnostic-request"
 import { enforceBodyLimit } from "@/lib/api/server/body-limit"
 import { isAdmin } from "@/lib/auth/server/is-admin"
 import { cancelBookingGroupCalendarEvents } from "@/lib/booking/server/calendar-event-lifecycle"
@@ -34,6 +36,9 @@ export async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  if (!bookingExternalWritesEnabled() || isChatbotDiagnosticRequest(request.headers)) {
+    return NextResponse.json({ error: BOOKING_EXTERNAL_WRITES_DISABLED }, { status: 503 })
+  }
   const user = await sessionUser()
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 })
   const { id } = await context.params
@@ -62,6 +67,9 @@ export async function PATCH(
 ) {
   const bodyLimit = enforceBodyLimit(request)
   if (bodyLimit) return bodyLimit
+  if (!bookingExternalWritesEnabled() || isChatbotDiagnosticRequest(request.headers)) {
+    return NextResponse.json({ error: BOOKING_EXTERNAL_WRITES_DISABLED }, { status: 503 })
+  }
   const user = await sessionUser()
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 })
   const { id } = await context.params

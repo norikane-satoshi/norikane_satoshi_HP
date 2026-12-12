@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server"
 
 import { auth } from "@/auth"
+import { bookingExternalWritesEnabled, BOOKING_EXTERNAL_WRITES_DISABLED } from "@/lib/booking/server/external-write-policy"
+import { isChatbotDiagnosticRequest } from "@/lib/chatbot/server/diagnostic-request"
 import { respondInternalError } from "@/lib/api/server/error-response"
 import { readChatClaimToken } from "@/lib/booking/server/chat-claim-token"
 import { claimChatBookingsForEmail } from "@/lib/booking/server/claim-chat-bookings"
@@ -19,6 +21,9 @@ function toHistory(request: NextRequest, result: "done" | "invalid" | "other_acc
  * a link they didn't ask for can't hand their bookings to someone else by opening it.
  */
 export async function GET(request: NextRequest, ctx: RouteContext) {
+  if (!bookingExternalWritesEnabled() || isChatbotDiagnosticRequest(request.headers)) {
+    return NextResponse.json({ error: BOOKING_EXTERNAL_WRITES_DISABLED }, { status: 503 })
+  }
   const { token } = await ctx.params
   const claim = readChatClaimToken(token)
   if (!claim) return toHistory(request, "invalid")

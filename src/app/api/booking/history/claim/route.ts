@@ -2,6 +2,8 @@ import { after, NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
 import { auth } from "@/auth"
+import { bookingExternalWritesEnabled, BOOKING_EXTERNAL_WRITES_DISABLED } from "@/lib/booking/server/external-write-policy"
+import { isChatbotDiagnosticRequest } from "@/lib/chatbot/server/diagnostic-request"
 import { enforceBodyLimit } from "@/lib/api/server/body-limit"
 import { respondInternalError } from "@/lib/api/server/error-response"
 import { createChatClaimToken } from "@/lib/booking/server/chat-claim-token"
@@ -24,6 +26,9 @@ export async function POST(request: NextRequest) {
   const bodyLimit = enforceBodyLimit(request)
   if (bodyLimit) return bodyLimit
 
+  if (!bookingExternalWritesEnabled() || isChatbotDiagnosticRequest(request.headers)) {
+    return NextResponse.json({ error: BOOKING_EXTERNAL_WRITES_DISABLED }, { status: 503 })
+  }
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 })
