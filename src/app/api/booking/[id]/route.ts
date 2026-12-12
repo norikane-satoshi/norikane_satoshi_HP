@@ -7,6 +7,7 @@ import { auth } from "@/auth"
 import { enforceBodyLimit } from "@/lib/api/server/body-limit"
 import { isAdmin } from "@/lib/auth/server/is-admin"
 import { findConflictingBookings } from "@/lib/booking/server/conflicts"
+import { activeEvents } from "@/lib/booking/server/calendar-event-rules"
 import { readConfirmed } from "@/lib/booking/server/customer-booking"
 import { findAccessibleSlot, type AccessibleBooking } from "@/lib/booking/server/edit-access"
 import { cancelBookingGroupCalendarEvents } from "@/lib/booking/server/calendar-event-lifecycle"
@@ -324,13 +325,24 @@ export async function PATCH(
   const start = raw.start
   const end = raw.end as string
 
+  const conflicts = await findConflictingBookings(new Date(start), new Date(end), { excludeBookingId: id })
+  if (conflicts.length) return NextResponse.json({ error: "slot_taken" }, { status: 409 })
+
+  const oldSlot = booking.timeSlots.find((slot) => slot.id === id)
+  const matches = activeEvents(booking).filter(event => oldSlot
+    && Date.parse(event.startValue) === Date.parse(oldSlot.startTime)
+    && Date.parse(event.endValue) === Date.parse(oldSlot.endTime))
+  if (booking.calendarEvents.length && matches.length !== 1) {
+    return NextResponse.json({ error: "booking_not_changeable" }, { status: 409 })
+  }
+  const eventId = matches[0]?.eventId ?? booking.gcalEventId
   const calendarId = process.env.GOOGLE_CALENDAR_BUSY_SOURCE_ID
-  if (booking.gcalEventId && calendarId) {
+  if (eventId && calendarId) {
     try {
       const { token } = await getCachedCalendarAccessToken(CALENDAR_TOKEN_USER_ID)
       await updateCalendarEvent({
         calendarId,
-        eventId: booking.gcalEventId,
+        eventId,
         bookingGroupId: booking.bookingGroupId,
         customerName: booking.details.contactName,
         customerCompany: booking.details.companyName ?? "",
@@ -340,13 +352,13 @@ export async function PATCH(
       })
     } catch (error) {
       console.error(
-        `[booking move gcal update failed] bookingId=${id} eventId=${booking.gcalEventId} error=${error instanceof Error ? error.message : String(error)}`,
+        `[booking move gcal update failed] bookingId=${id} eventId=${eventId} error=${error instanceof Error ? error.message : String(error)}`,
       )
       return NextResponse.json({ error: "calendar_update_failed" }, { status: 502 })
     }
   }
 
-  const updated = await prisma.bookingTimeSlot.update({
+  const moveSlot = prisma.bookingTimeSlot.update({
     where: { id },
     data: {
       startTime: new Date(start),
@@ -354,8 +366,17 @@ export async function PATCH(
     },
   })
 
+  const updated = matches.length
+    ? (await prisma.$transaction([
+        moveSlot,
+        prisma.bookingCalendarEvent.update({
+          where: { eventId: matches[0].eventId },
+          data: { startValue: start, endValue: end },
+        }),
+      ]))[0]
+    : await moveSlot
+
   if (booking.scope === "admin" && booking.details.customerUserId !== userId && booking.details.customerEmail) {
-    const oldSlot = booking.timeSlots.find((slot) => slot.id === id)
     if (oldSlot) {
       try {
         await sendBookingTimeChangedEmail({

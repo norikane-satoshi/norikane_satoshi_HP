@@ -1,4 +1,4 @@
-import { locksWorkDay, workDayEventSelect } from "@/lib/booking/server/work-day-lock"
+import { locksWorkDay, workDayEventSelect } from "@/lib/booking/server/calendar-event-rules"
 
 export type CalendarBookingFromApi = {
   id: string

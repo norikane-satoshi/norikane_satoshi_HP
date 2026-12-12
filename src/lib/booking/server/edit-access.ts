@@ -27,7 +27,7 @@ export type AccessibleBooking = {
   bookingGroupId: string
   scope: BookingAccessScope
   gcalEventId: string | null
-  calendarEvents: { eventId: string; status: string; notionTaskType: string | null }[]
+  calendarEvents: { eventId: string; startValue: string; endValue: string; status: string; notionTaskType: string | null }[]
   details: EditableBookingDetails
   timeSlots: EditableBookingTimeSlot[]
 }
@@ -55,7 +55,7 @@ export async function findAccessibleSlot(
           teamId: true,
           status: true,
           gcalEventId: true,
-          calendarEvents: { select: { eventId: true, status: true, notionTaskType: true } },
+          calendarEvents: { select: { eventId: true, startValue: true, endValue: true, status: true, notionTaskType: true } },
           customer: {
             select: {
               userId: true,

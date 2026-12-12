@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { formatBookingSlot, formatRequestedBookingDates } from "@/lib/booking/domain/booking-display"
+import { activeEvents } from "@/lib/booking/server/calendar-event-rules"
 import type { BookingApiInput } from "@/lib/booking/domain/api-schema"
 import { normalizeBookingDateKeys } from "@/lib/booking/domain/form-schema"
 import {
@@ -36,7 +37,6 @@ import { prisma } from "@/lib/prisma"
  * go through the calendar (cc-notion carries them on to IB_仕事) and are reported to the owner.
  */
 
-const INACTIVE_EVENT_STATUSES = new Set(["CANCELLED", "SUPERSEDED", "PENDING_DELETE"])
 const CANCELLING_STATUS = "PENDING_GCAL_DELETE"
 // A cancelled booking is gone from the owner's schedule as well, so the customer no longer sees it either.
 const HIDDEN_STATUSES = new Set(["CANCELLED", CANCELLING_STATUS])
@@ -127,10 +127,6 @@ export type BookingView = {
   canChange: boolean
   canCancel: boolean
   note: string | null
-}
-
-function activeEvents<T extends { status: string }>(group: { calendarEvents: T[] }) {
-  return group.calendarEvents.filter((event) => !INACTIVE_EVENT_STATUSES.has(event.status))
 }
 
 function dateKeysBetween(start: string, endExclusive: string): string[] {

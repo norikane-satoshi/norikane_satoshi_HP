@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client"
 
 import { isJstAllDayInterval } from "@/lib/booking/domain/meeting"
-import { locksWorkDay, workDayEventSelect } from "@/lib/booking/server/work-day-lock"
+import { locksWorkDay, workDayEventSelect } from "@/lib/booking/server/calendar-event-rules"
 import { prisma } from "@/lib/prisma"
 
 type BookingConflictClient = Prisma.TransactionClient | PrismaClient

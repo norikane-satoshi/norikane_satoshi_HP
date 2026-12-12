@@ -39,7 +39,7 @@ function createSlot(input: SlotInput = {}) {
       dueDate: "2099-06-01",
       teamId: "team_1",
       status: "CONFIRMED",
-      calendarEvents: [],
+      calendarEvents: [] as { eventId: string; startValue: string; endValue: string; status: string; notionTaskType: string }[],
       gcalEventId: "gcalEventId" in input ? input.gcalEventId : "gcal_1",
       bufferBeforeHours: 1,
       bufferAfterHours: 1,
@@ -101,6 +101,8 @@ async function loadRoute(
     ? vi.fn().mockImplementation(options.sendBookingTimeChangedEmailImpl)
     : vi.fn().mockResolvedValue(undefined)
   const prisma = {
+    $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+    bookingCalendarEvent: { update: vi.fn().mockResolvedValue({}) },
     bookingTimeSlot: {
       findUnique: vi.fn().mockResolvedValue(slot),
       update: vi.fn().mockImplementation(({ where, data }) => Promise.resolve({
@@ -317,6 +319,39 @@ describe("/api/booking/[id] access control", () => {
     expect(blankTitle.status).toBe(400)
     expect(blankName.status).toBe(400)
     expect(route.prisma.bookingGroup.update).not.toHaveBeenCalled()
+  })
+
+  it("moves only the calendar event matching the selected slot and updates its saved interval", async () => {
+    const slot = createSlot()
+    const first = { id: "slot_0", startTime: new Date("2099-05-17T01:00:00Z"), endTime: new Date("2099-05-17T02:00:00Z"), status: "CONFIRMED" }
+    slot.bookingGroup.timeSlots.unshift(first)
+    slot.bookingGroup.calendarEvents = slot.bookingGroup.timeSlots.map((item, i) => ({
+      eventId: i ? "gcal_2" : "gcal_1",
+      status: "CONFIRMED",
+      notionTaskType: "仮押さえ",
+      startValue: item.startTime.toISOString(),
+      endValue: item.endTime.toISOString(),
+    }))
+    const route = await loadRoute({ user: { id: "owner_user", email: "owner@example.com" } }, slot)
+    const start = "2099-05-18T02:00:00.000Z"
+    const end = "2099-05-18T03:30:00.000Z"
+    const response = await route.PATCH(request("PATCH", "/api/booking/slot_1", { action: "move", start, end }), context())
+    expect(response.status).toBe(200)
+    expect(route.updateCalendarEvent).toHaveBeenCalledWith(expect.objectContaining({ eventId: "gcal_2", start, end }))
+    expect(route.prisma.bookingCalendarEvent.update).toHaveBeenCalledWith({
+      where: { eventId: "gcal_2" }, data: { startValue: start, endValue: end },
+    })
+  })
+
+  it("leaves both calendars unchanged when the destination is already booked", async () => {
+    const route = await loadRoute({ user: { id: "owner_user", email: "owner@example.com" } }, createSlot())
+    route.findConflictingBookings.mockResolvedValue([{ id: "other" }])
+    const response = await route.PATCH(request("PATCH", "/api/booking/slot_1", {
+      action: "move", start: "2099-05-18T02:00:00.000Z", end: "2099-05-18T03:30:00.000Z",
+    }), context())
+    expect(response.status).toBe(409)
+    expect(route.updateCalendarEvent).not.toHaveBeenCalled()
+    expect(route.prisma.bookingTimeSlot.update).not.toHaveBeenCalled()
   })
 
   it("PATCH action=move updates GCal then DB when gcalEventId is set", async () => {
