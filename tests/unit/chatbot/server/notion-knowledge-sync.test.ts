@@ -94,6 +94,30 @@ function repository(): ChatbotKnowledgeRepository & {
 }
 
 describe("Notion chatbot knowledge sync", () => {
+  it("reads repeated source sections and metadata once per sync, then reloads on the next sync", async () => {
+    const manifestPageId = "a".repeat(32)
+    const source = "b".repeat(32)
+    const list = vi.fn(async ({ block_id }: { block_id: string }) => ({
+      results: block_id === manifestPageId ? [
+        heading("manifest", "ナレッジ正本リスト"),
+        paragraph("one", "用途=color-correction / 参照範囲=前半", `https://www.notion.so/${source}`),
+        paragraph("two", "用途=color-grading / 参照範囲=後半", `https://www.notion.so/${source}`),
+      ] : [
+        heading("first", "前半"), paragraph("a", "説明一"),
+        heading("second", "後半"), paragraph("b", "説明二"),
+      ],
+    }))
+    const retrieve = vi.fn(async () => notePage(source, "解説", "guide", true))
+    const client = { blocks: { children: { list } }, pages: { retrieve } }
+    for (let i = 1; i <= 2; i++) {
+      const result = await syncChatbotNotionKnowledge({ client, manifestPageId, repository: repository() })
+      expect(result.ok).toBe(true)
+      expect(result.snapshot.noteKnowledge.map(note => note.content)).toEqual(["説明一", "説明二"])
+      expect(list).toHaveBeenCalledTimes(2 * i)
+      expect(retrieve).toHaveBeenCalledTimes(i)
+    }
+  })
+
   it("syncs workflow durations from the approved Notion section on a page-update trigger", async () => {
     const repo = repository()
     const manifestPageId = "eb950c43e1a042199c1bbce74ae616a1"

@@ -132,7 +132,11 @@ export async function syncChatbotNotionKnowledge(input: {
   try {
     if (!client) throw new Error("NOTION_TOKEN is not configured")
 
-    const manifestBlocks = await listAllChildren(client, manifestPageId)
+    // A single manifest can refer to multiple sections of the same source.
+    const blocks = new Map<string, unknown[]>()
+    const metadata = new Map<string, Promise<unknown>>()
+    const readBlocks = (id: string) => listAllChildren(client, id, blocks)
+    const manifestBlocks = await readBlocks(manifestPageId)
     const entries = [
       ...parseManifestPageSelfEntries(manifestBlocks, manifestPageId),
       ...parseKnowledgeManifestEntries(manifestBlocks),
@@ -162,13 +166,13 @@ export async function syncChatbotNotionKnowledge(input: {
 
     for (const entry of sortedEntries) {
       if (entry.usage === "workflow-duration") {
-        const sourceBlocks = await listAllChildren(client, entry.pageId)
+        const sourceBlocks = await readBlocks(entry.pageId)
         workflowPresets = mergeWorkflowDurationPresets(
           workflowPresets,
           extractWorkflowDurationPresets(sourceBlocks, entry.referenceRange),
         )
       } else if (entry.usage === "site-rule") {
-        const sourceBlocks = entry.pageId === manifestPageId ? manifestBlocks : await listAllChildren(client, entry.pageId)
+        const sourceBlocks = await readBlocks(entry.pageId)
         const content = extractSiteRuleKnowledge(sourceBlocks, entry.referenceRange)
         const includedInPrompt = content.trim().length > 0
         noteKnowledge.push({
@@ -183,8 +187,8 @@ export async function syncChatbotNotionKnowledge(input: {
           includedInPrompt,
         })
       } else {
-        const noteStatus = await resolveNoteKnowledgeStatus(client, entry)
-        const content = extractPublicNoteKnowledge(await listAllChildren(client, entry.pageId), entry.referenceRange)
+        const noteStatus = await resolveNoteKnowledgeStatus(client, entry, metadata)
+        const content = extractPublicNoteKnowledge(await readBlocks(entry.pageId), entry.referenceRange)
         const includedInPrompt = content.trim().length > 0
         noteKnowledge.push({
           usage: entry.usage,
@@ -332,6 +336,7 @@ function normalizeSyncedNoteKnowledge(entry: Partial<SyncedNoteKnowledge>): Sync
 async function resolveNoteKnowledgeStatus(
   client: NotionBlockListClient,
   entry: ChatbotKnowledgeManifestEntry,
+  metadata: Map<string, Promise<unknown>>,
 ): Promise<{
   status: ChatbotNoteKnowledgeStatus
   statusReason: string
@@ -347,7 +352,9 @@ async function resolveNoteKnowledgeStatus(
   }
 
   try {
-    const page = await client.pages.retrieve({ page_id: entry.pageId })
+    const pending = metadata.get(entry.pageId) ?? client.pages.retrieve({ page_id: entry.pageId })
+    metadata.set(entry.pageId, pending)
+    const page = await pending
     const properties = isRecord(page) && isRecord(page.properties) ? page.properties : undefined
     if (!properties) {
       return {
@@ -390,7 +397,10 @@ async function resolveNoteKnowledgeStatus(
   }
 }
 
-async function listAllChildren(client: NotionBlockListClient, blockId: string): Promise<unknown[]> {
+async function listAllChildren(client: NotionBlockListClient, blockId: string, cache: Map<string, unknown[]>): Promise<unknown[]> {
+  const key = normalizePageId(blockId) ?? blockId
+  const cached = cache.get(key)
+  if (cached) return cached
   const results: unknown[] = []
   let cursor: string | undefined
 
@@ -403,7 +413,7 @@ async function listAllChildren(client: NotionBlockListClient, blockId: string): 
     for (const block of response.results) {
       results.push(block)
       if (blockHasChildren(block)) {
-        const childBlocks = await listAllChildren(client, blockIdOf(block))
+        const childBlocks = await listAllChildren(client, blockIdOf(block), cache)
         results.push(...childBlocks)
       }
     }
@@ -411,6 +421,7 @@ async function listAllChildren(client: NotionBlockListClient, blockId: string): 
     cursor = response.next_cursor
   }
 
+  cache.set(key, results)
   return results
 }
 
