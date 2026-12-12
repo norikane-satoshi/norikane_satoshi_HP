@@ -137,6 +137,7 @@ describe("GET /api/calendar/free-busy", () => {
       "2026-06-30T00:00:00.000Z",
       "access_token",
     )
+    expect(response.headers.get("vary")).toContain("Cookie")
     expect(response.headers.get("cache-control")).toBe("private, max-age=15, stale-while-revalidate=60")
   })
 
@@ -209,6 +210,7 @@ describe("GET /api/calendar/free-busy", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           bookingGroup: {
+            teamId: "team_1",
             customer: {
               userId: { in: ["user_1", "user_2"] },
             },
@@ -216,6 +218,13 @@ describe("GET /api/calendar/free-busy", () => {
         }),
       }),
     )
+  })
+
+  it("checks membership even if the previous team response is still cached", async () => {
+    mockCalendar()
+    mocks.listTeamMemberUserIds.mockResolvedValueOnce(["user_1"]).mockResolvedValueOnce(null)
+    expect((await GET(request("team_1"))).status).toBe(200)
+    expect((await GET(request("team_1"))).status).toBe(404)
   })
 
   it("serves duplicate warm requests from the in-memory cache", async () => {

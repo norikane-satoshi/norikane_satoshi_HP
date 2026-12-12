@@ -16,6 +16,7 @@ async function listBookingsWithWhere(
   timeMin: string,
   timeMax: string,
   bookingGroupWhere: {
+    teamId?: string
     customer?: {
       userId: { in: string[] }
     }
@@ -55,7 +56,10 @@ async function listBookingsWithWhere(
   })
 
   // Meetings never lock a day, so they are not calendar bookings here (see AGENTS.md).
-  return dbBookings.filter((booking) => !booking.bookingGroup.calendarEvents.some((event) => isMeetingTitle(event.summary))).map((booking) => ({
+  return dbBookings.filter(({ bookingGroup }) =>
+    bookingGroup.status !== "PENDING_GCAL_DELETE" && bookingGroup.status !== "CANCELLED"
+    && !bookingGroup.calendarEvents.some((event) => isMeetingTitle(event.summary)),
+  ).map((booking) => ({
     id: booking.id,
     bookingGroupId: booking.bookingGroupId,
     customerUserId: booking.bookingGroup.customer.userId,
@@ -72,8 +76,10 @@ export async function listBookings(
   timeMin: string,
   timeMax: string,
   userIds: string[],
+  teamId?: string | null,
 ): Promise<CalendarBookingFromApi[]> {
   return listBookingsWithWhere(timeMin, timeMax, {
+    ...(teamId ? { teamId } : {}),
     customer: {
       userId: { in: userIds },
     },

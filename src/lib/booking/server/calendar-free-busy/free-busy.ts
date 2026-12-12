@@ -86,6 +86,19 @@ export async function getCalendarFreeBusyForUser(input: {
   useCache?: boolean
 }): Promise<CalendarFreeBusyResult> {
   const { userId, teamId, timeMin, timeMax, isCalendarAdmin = false, useCache = true } = input
+  let bookingUserIds = [userId]
+  if (teamId && !isCalendarAdmin) {
+    const { listTeamMemberUserIds } = await import("@/lib/booking/server/team-access")
+    const members = await listTeamMemberUserIds(userId, teamId)
+    if (!members) {
+      return {
+        busy: [], bookings: [], code: "team_not_found", status: 404,
+        timings: { db: 0, oauthRefresh: 0, gcal: 0 }, cache: "bypass",
+      }
+    }
+    bookingUserIds = members
+  }
+  const authorized = { ...input, bookingUserIds }
   const key = cacheKey(userId, teamId, timeMin, timeMax, isCalendarAdmin)
   const now = nowMs()
   const cached = useCache ? freeBusyCache.get(key) : undefined
@@ -99,7 +112,7 @@ export async function getCalendarFreeBusyForUser(input: {
   }
   if (cached && cached.staleUntil > now) {
     if (!freeBusyInflight.has(key)) {
-      const refresh = loadCalendarFreeBusyForUser(input, key, true, freeBusyCacheRevision).finally(() => {
+      const refresh = loadCalendarFreeBusyForUser(authorized, key, true, freeBusyCacheRevision).finally(() => {
         freeBusyInflight.delete(key)
       })
       freeBusyInflight.set(key, refresh)
@@ -118,17 +131,18 @@ export async function getCalendarFreeBusyForUser(input: {
   if (useCache) {
     const inflight = freeBusyInflight.get(key)
     if (inflight) return inflight
-    const refresh = loadCalendarFreeBusyForUser(input, key, false, freeBusyCacheRevision).finally(() => {
+    const refresh = loadCalendarFreeBusyForUser(authorized, key, false, freeBusyCacheRevision).finally(() => {
       freeBusyInflight.delete(key)
     })
     freeBusyInflight.set(key, refresh)
     return refresh
   }
 
-  return loadCalendarFreeBusyForUser(input, key, false, freeBusyCacheRevision)
+  return loadCalendarFreeBusyForUser(authorized, key, false, freeBusyCacheRevision)
 }
 
 async function loadCalendarFreeBusyForUser(input: {
+  bookingUserIds: string[]
   userId: string
   teamId: string | null
   timeMin: string
@@ -144,19 +158,7 @@ async function loadCalendarFreeBusyForUser(input: {
   if (isCalendarAdmin) {
     bookings = await listAllBookings(timeMin, timeMax)
   } else {
-    const { listTeamMemberUserIds } = await import("@/lib/booking/server/team-access")
-    const bookingUserIds = teamId ? await listTeamMemberUserIds(userId, teamId) : [userId]
-    if (!bookingUserIds) {
-      return {
-        busy: [],
-        bookings: [],
-        code: "team_not_found",
-        status: 404,
-        timings,
-        cache: useCache ? "miss" : "bypass",
-      }
-    }
-    bookings = await listBookings(timeMin, timeMax, bookingUserIds)
+    bookings = await listBookings(timeMin, timeMax, input.bookingUserIds, teamId)
   }
   timings.db = elapsedSince(dbStarted)
 

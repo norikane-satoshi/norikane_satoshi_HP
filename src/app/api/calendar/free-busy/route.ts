@@ -28,9 +28,11 @@ function freeBusyResponse(
   },
   status = 200,
   serverTiming?: string,
+  teamId?: string | null,
 ) {
   const response = NextResponse.json(body, { status })
-  response.headers.set("Cache-Control", FREE_BUSY_CACHE_CONTROL)
+  response.headers.set("Cache-Control", teamId ? "private, no-store" : FREE_BUSY_CACHE_CONTROL)
+  response.headers.append("Vary", "Cookie")
   if (serverTiming) response.headers.set("Server-Timing", serverTiming)
   return response
 }
@@ -98,6 +100,7 @@ export async function GET(request: NextRequest) {
       },
       result.status,
       serverTiming,
+      teamId,
     )
   } catch (error) {
     const known = calendarErrorStatus(error)

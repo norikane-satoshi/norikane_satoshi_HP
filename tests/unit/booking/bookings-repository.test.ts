@@ -51,7 +51,7 @@ describe("calendar booking repository", () => {
   })
 
   it("leaves meetings out, so a customer's own meeting never locks their calendar day", async () => {
-    const slot = (id: string, summary: string) => ({
+    const slot = (id: string, summary: string, status = "CONFIRMED") => ({
       id,
       bookingGroupId: `group_${id}`,
       startTime: new Date("2026-12-13T05:00:00.000Z"),
@@ -59,7 +59,7 @@ describe("calendar booking repository", () => {
       status: "CONFIRMED",
       bookingGroup: {
         projectTitle: "Project",
-        status: "CONFIRMED",
+        status,
         bufferBeforeHours: 1,
         bufferAfterHours: 1,
         calendarEvents: [{ summary }],
@@ -68,6 +68,8 @@ describe("calendar booking repository", () => {
     })
     mocks.findMany.mockResolvedValue([
       slot("meeting", "【仮キープ】【打ち合わせ】Project（Zoom） / 山田"),
+      slot("cancelling", "Project", "PENDING_GCAL_DELETE"),
+      slot("cancelled", "Project", "CANCELLED"),
       slot("work", "【仮キープ】Project / 山田"),
     ])
 
