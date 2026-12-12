@@ -56,7 +56,7 @@ function invalidateBookingFreeBusyCaches(booking: AccessibleBooking, viewerUserI
 
 async function cancelCalendarProjection(booking: AccessibleBooking) {
   const calendarId = process.env.GOOGLE_CALENDAR_BUSY_SOURCE_ID
-  if (!calendarId) return { complete: false, unavailable: true }
+  if (!calendarId) return { complete: false, unavailable: true, conflict: false }
   const { token } = await getCachedCalendarAccessToken(CALENDAR_TOKEN_USER_ID)
   const result = await cancelBookingGroupCalendarEvents({
     bookingGroupId: booking.bookingGroupId,
