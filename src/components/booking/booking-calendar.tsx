@@ -721,6 +721,8 @@ export function BookingCalendar({
     return () => {
       if (fullCalendarReadyFrameRef.current !== null) {
         window.cancelAnimationFrame(fullCalendarReadyFrameRef.current)
+        // Forget the cancelled frame, or a remount (React's dev double mount) never schedules another.
+        fullCalendarReadyFrameRef.current = null
       }
     }
   }, [])
