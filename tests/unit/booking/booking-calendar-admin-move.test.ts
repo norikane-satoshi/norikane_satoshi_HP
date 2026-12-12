@@ -35,6 +35,7 @@ vi.mock("@fullcalendar/daygrid", () => ({ default: {} }))
 vi.mock("@fullcalendar/interaction", () => ({ default: {} }))
 vi.mock("@fullcalendar/core/locales/ja", () => ({ default: {} }))
 vi.mock("next-auth/react", () => ({ signOut: vi.fn() }))
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }))
 
 import {
   BookingCalendar,

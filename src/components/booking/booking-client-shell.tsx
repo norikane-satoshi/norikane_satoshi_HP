@@ -1,5 +1,6 @@
 "use client"
 
+import { useRouter } from "next/navigation"
 import { useEffect, useState, type ReactNode } from "react"
 
 import { BookingSection } from "@/components/booking/booking-section"
@@ -42,6 +43,7 @@ export function BookingClientShell({
   entryPoint = "web",
   redirectUnauthenticated = true,
 }: BookingClientShellProps) {
+  const router = useRouter()
   const [session, setSession] = useState<SessionPayload | null>(initialSession ?? null)
   const [loaded, setLoaded] = useState(initialSession !== undefined)
 
@@ -69,9 +71,9 @@ export function BookingClientShell({
 
   useEffect(() => {
     if (shouldRedirectUnauthenticated(loaded, userId, redirectUnauthenticated)) {
-      window.location.href = `/login?callbackUrl=${encodeURIComponent(callbackUrl)}`
+      router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`)
     }
-  }, [callbackUrl, loaded, redirectUnauthenticated, userId])
+  }, [callbackUrl, loaded, redirectUnauthenticated, router, userId])
 
   if (!loaded) return monthSkeleton
 

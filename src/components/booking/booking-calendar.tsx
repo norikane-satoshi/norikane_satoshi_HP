@@ -17,6 +17,7 @@ import type {
 } from "@fullcalendar/core"
 import { format } from "date-fns"
 import { Clock3, Lock } from "lucide-react"
+import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { mapErrorCodeToJa } from "@/lib/booking/domain/api-schema"
@@ -637,6 +638,7 @@ export function BookingCalendar({
   })
   const [modeKind, setModeKind] = useState<ModeKind>("normal")
   const [adminMoveConfirm, setAdminMoveConfirm] = useState<AdminMoveConfirmState>(null)
+  const router = useRouter()
   const calendarRef = useRef<FullCalendar | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const fullCalendarViewMountedRef = useRef(false)
@@ -1157,9 +1159,9 @@ export function BookingCalendar({
   const handleEventClick = useCallback((arg: EventClickArg) => {
     const props = arg.event.extendedProps as AnyEventProps
     if (props.kind === "busy" && props.bookingId && props.canView) {
-      window.location.href = `/booking/${props.bookingId}`
+      router.push(`/booking/${props.bookingId}`)
     }
-  }, [])
+  }, [router])
 
   const moveBookingImmediately = useCallback((bookingId: string, start: string, end: string, revert: () => void) => {
     const previous = getCachedBooking(bookingId)
