@@ -118,7 +118,7 @@ async function sendBookingEmail(args: {
 }): Promise<BookingEmailResult> {
   const resend = getResendClient()
   if (!resend) {
-    console.warn(`[email skipped] tag=${args.tag} to=${args.to}`)
+    console.warn(`[email skipped] tag=${args.tag}`)
     return { skipped: true }
   }
 

@@ -89,7 +89,7 @@ describe("booking email sender", () => {
       estimatedDuration: "consult",
     })).resolves.toEqual({ skipped: true })
 
-    expect(warn).toHaveBeenCalledWith("[email skipped] tag=tentative_hold to=satoshi@example.com")
+    expect(warn).toHaveBeenCalledWith("[email skipped] tag=tentative_hold")
     expect(mocks.Resend).not.toHaveBeenCalled()
     warn.mockRestore()
   })
