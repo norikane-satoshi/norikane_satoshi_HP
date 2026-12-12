@@ -38,7 +38,7 @@ export async function GET(request: NextRequest, ctx: RouteContext) {
   if (userId !== claim.userId) return toHistory(request, "other_account")
 
   try {
-    await claimChatBookingsForEmail(userId, claim.email)
+    await claimChatBookingsForEmail(userId, claim.email, new Date(claim.issuedAt))
     return toHistory(request, "done")
   } catch (error) {
     return respondInternalError(error, "booking.history.claim.GET")

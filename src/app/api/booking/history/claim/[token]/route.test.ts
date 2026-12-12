@@ -39,7 +39,7 @@ describe("GET /api/booking/history/claim/[token]", () => {
 
   it("adds the address's chat bookings to the account that asked, then shows the list", async () => {
     const response = await open(createChatClaimToken({ userId: "line_user", email: "client@example.com" }))
-    expect(mocks.claimChatBookingsForEmail).toHaveBeenCalledWith("line_user", "client@example.com")
+    expect(mocks.claimChatBookingsForEmail).toHaveBeenCalledWith("line_user", "client@example.com", expect.any(Date))
     expect(response.status).toBe(303)
     expect(response.headers.get("location")).toBe("https://norikane.studio/booking/history?claim=done")
   })

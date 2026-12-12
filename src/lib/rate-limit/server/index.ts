@@ -94,12 +94,15 @@ export async function rateLimited(
 ): Promise<RateLimitDecision> {
   const headers = new Headers()
   const limiter = rateLimiters[limiterName]
-  if (!limiter) {
-    return { limited: false, headers }
+  function unavailable(): RateLimitDecision {
+    if (limiterName !== "chatClaimIp" && limiterName !== "chatClaimEmail") return { limited: false, headers }
+    return { limited: true, headers, response: NextResponse.json({ error: "rate_limit_unavailable" }, { status: 503 }) }
   }
+  if (!limiter) return unavailable()
 
   try {
     const result = await limiter.limit(identifier)
+    if (result.reason === "timeout") return unavailable()
     headers.set("X-RateLimit-Limit", String(result.limit))
     headers.set("X-RateLimit-Remaining", String(result.remaining))
     headers.set("X-RateLimit-Reset", String(result.reset))
@@ -117,7 +120,7 @@ export async function rateLimited(
     }
   } catch (error) {
     console.error("[rate-limit] Upstash request failed", error)
-    return { limited: false, headers }
+    return unavailable()
   }
 }
 

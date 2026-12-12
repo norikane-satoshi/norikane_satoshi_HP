@@ -72,7 +72,7 @@ describe("POST /api/booking/history/claim", () => {
     const { to, link } = mocks.sendChatBookingClaimEmail.mock.calls[0]![0] as { to: string; link: string }
     expect(to).toBe("client@example.com")
     expect(link.startsWith("https://norikane.studio/api/booking/history/claim/")).toBe(true)
-    expect(readChatClaimToken(link.split("/").pop()!)).toEqual({ userId: "line_user", email: "client@example.com" })
+    expect(readChatClaimToken(link.split("/").pop()!)).toEqual({ issuedAt: expect.any(Number), userId: "line_user", email: "client@example.com" })
   })
 
   it("answers the same way and sends nothing when the address has no waiting chat bookings", async () => {

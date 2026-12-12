@@ -67,7 +67,7 @@ it("moves an address's anonymous chat bookings to a LINE account only through th
   const webForm = await make("line@example.com", anonymous.id, "web")
 
   expect(await hasClaimableChatBookings("LINE@example.com")).toBe(true)
-  expect(await claimChatBookingsForEmail(lineUser.id, "line@example.com")).toBe(1)
+  expect(await claimChatBookingsForEmail(lineUser.id, "line@example.com", new Date())).toBe(1)
   const customer = await db.customer.findUniqueOrThrow({ where: { userId: lineUser.id } })
   expect(customer.displayName).toBe("LINE の人")
   expect((await db.bookingGroup.findUniqueOrThrow({ where: { id: sent.id } })).customerId).toBe(customer.id)
@@ -75,7 +75,17 @@ it("moves an address's anonymous chat bookings to a LINE account only through th
   expect((await db.bookingGroup.findUniqueOrThrow({ where: { id: owned.id } })).customerId).toBe(someone.customer!.id)
   expect((await db.bookingGroup.findUniqueOrThrow({ where: { id: webForm.id } })).customerId).toBe(anonymous.id)
   expect(await hasClaimableChatBookings("line@example.com")).toBe(false)
-  expect(await claimChatBookingsForEmail(lineUser.id, "line@example.com")).toBe(0)
+  const issued = new Date("2026-12-01T00:00:00.123Z")
+  for (const offset of [0, 1]) {
+    await db.bookingGroup.create({ data: {
+      customerId: anonymous.id, originatedFrom: "chatbot", customerEmail: "cutoff@example.com",
+      projectTitle: "Cutoff", contactName: "Test", createdAt: new Date(+issued + offset),
+    } })
+  }
+  expect(await claimChatBookingsForEmail(lineUser.id, "cutoff@example.com", issued)).toBe(1)
+  expect(await claimChatBookingsForEmail(lineUser.id, "cutoff@example.com", issued)).toBe(0)
+  expect(await hasClaimableChatBookings("cutoff@example.com")).toBe(true)
+  expect(await claimChatBookingsForEmail(lineUser.id, "line@example.com", new Date())).toBe(0)
 })
 
 it("retains panel provenance atomically when an edited request is interrupted", async () => {

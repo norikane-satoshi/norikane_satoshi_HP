@@ -10,7 +10,7 @@ describe("chat claim tokens", () => {
 
   it("carries the account and the address until it expires", () => {
     const token = createChatClaimToken({ userId: "user_1", email: "client@example.com" }, now)
-    expect(readChatClaimToken(token, now)).toEqual({ userId: "user_1", email: "client@example.com" })
+    expect(readChatClaimToken(token, now)).toEqual({ issuedAt: now, userId: "user_1", email: "client@example.com" })
     expect(readChatClaimToken(token, now + CHAT_CLAIM_TOKEN_TTL_MS - 1)).not.toBeNull()
     expect(readChatClaimToken(token, now + CHAT_CLAIM_TOKEN_TTL_MS)).toBeNull()
   })

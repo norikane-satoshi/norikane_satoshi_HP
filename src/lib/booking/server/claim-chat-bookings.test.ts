@@ -52,7 +52,7 @@ describe("claimChatBookingsForVerifiedUser", () => {
 describe("claimChatBookingsForEmail", () => {
   it("moves the address's anonymous chat bookings to an account that has no email of its own", async () => {
     tx.user.findUnique.mockResolvedValue({ name: "LINE の名前" })
-    await expect(claimChatBookingsForEmail("line_user", " OWNER@example.com ")).resolves.toBe(1)
+    await expect(claimChatBookingsForEmail("line_user", " OWNER@example.com ", new Date())).resolves.toBe(1)
     expect(tx.customer.upsert).toHaveBeenCalledWith(expect.objectContaining({
       where: { userId: "line_user" },
       create: { userId: "line_user", displayName: "LINE の名前" },
@@ -63,8 +63,8 @@ describe("claimChatBookingsForEmail", () => {
     })
   })
   it("moves nothing for an address without waiting bookings, or for the service address", async () => {
-    await expect(claimChatBookingsForEmail("line_user", "nobody@example.com")).resolves.toBe(0)
-    await expect(claimChatBookingsForEmail("line_user", "chatbot-booking@norikane.studio")).resolves.toBe(0)
+    await expect(claimChatBookingsForEmail("line_user", "nobody@example.com", new Date())).resolves.toBe(0)
+    await expect(claimChatBookingsForEmail("line_user", "chatbot-booking@norikane.studio", new Date())).resolves.toBe(0)
     expect(tx.bookingGroup.updateMany).not.toHaveBeenCalled()
   })
 })

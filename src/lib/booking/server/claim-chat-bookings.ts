@@ -11,7 +11,7 @@ function normalizeEmail(email: string): string {
 }
 
 /** Anonymous chat submissions sent with this email that no account has taken yet. */
-async function findClaimable(tx: Prisma.TransactionClient, email: string): Promise<Claimable | null> {
+async function findClaimable(tx: Prisma.TransactionClient, email: string, issuedAt?: Date): Promise<Claimable | null> {
   if (email === PUBLIC_CHATBOT_BOOKING_USER_EMAIL) return null
   const anonymous = await tx.customer.findFirst({
     where: { user: { email: PUBLIC_CHATBOT_BOOKING_USER_EMAIL } },
@@ -19,7 +19,9 @@ async function findClaimable(tx: Prisma.TransactionClient, email: string): Promi
   })
   if (!anonymous) return null
   const candidates = await tx.bookingGroup.findMany({
-    where: { customerId: anonymous.id, originatedFrom: "chatbot", teamId: null },
+    where: { customerId: anonymous.id, originatedFrom: "chatbot", teamId: null,
+      ...(issuedAt && { createdAt: { lte: issuedAt } }),
+    },
     select: { id: true, customerEmail: true },
   })
   const ids = candidates
@@ -75,10 +77,10 @@ export async function hasClaimableChatBookings(email: string): Promise<boolean> 
  * Moves the anonymous chat bookings sent with `email` to this user. Only call it after the user has proven they
  * receive mail at `email` (the signed link in the claim email). Returns how many bookings moved.
  */
-export async function claimChatBookingsForEmail(userId: string, email: string): Promise<number> {
+export async function claimChatBookingsForEmail(userId: string, email: string, issuedAt: Date): Promise<number> {
   const normalized = normalizeEmail(email)
   return prisma.$transaction(async (tx) => {
-    const claimable = await findClaimable(tx, normalized)
+    const claimable = await findClaimable(tx, normalized, issuedAt)
     if (!claimable) return 0
     const user = await tx.user.findUnique({ where: { id: userId }, select: { name: true } })
     if (!user) return 0
