@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
     upsert: vi.fn(),
     createMany: vi.fn(),
   },
-  bookingGroup: { findUnique: vi.fn(), update: vi.fn() },
+  bookingGroup: { updateMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
   bookingTimeSlot: { updateMany: vi.fn(), count: vi.fn() },
   transaction: vi.fn(),
 }))
@@ -78,6 +78,7 @@ function event(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.bookingCalendarEvent.update.mockResolvedValue({})
+  mocks.bookingGroup.updateMany.mockResolvedValue({ count: 1 })
   mocks.bookingGroup.update.mockResolvedValue({})
   mocks.bookingGroup.findUnique.mockResolvedValue({ contactName: "Client", companyName: "Studio" })
   mocks.bookingTimeSlot.updateMany.mockResolvedValue({ count: 0 })
@@ -320,6 +321,8 @@ describe("booking calendar event lifecycle", () => {
       .mockResolvedValueOnce([{ eventId: "group1", status: BOOKING_CALENDAR_EVENT_STATUS.confirmed }])
 
     const result = await replaceBookingGroupCalendarEventIntents({
+      expectedUpdatedAt: new Date(0),
+      updateDetails: vi.fn(),
       bookingGroupId: "group_1",
       intents: [{
         eventId: "group1",
@@ -524,4 +527,18 @@ describe("bookingNotionContext", () => {
     expect(bookingNotionContext("【仮キープ】MV / 山田", "作業場所/立ち会い: オンライン")).toBe("オフィス")
     expect(bookingNotionContext("【仮キープ】MV / 山田", "補足: 先方の都合で調整")).toBe("オフィス")
   })
+})
+
+it("rejects stale changes before modifying any calendar intents", async () => {
+  mocks.bookingGroup.updateMany.mockResolvedValue({ count: 0 })
+  mocks.bookingGroup.findUnique.mockResolvedValue({ id: "group_1", calendarEvents: [], timeSlots: [] })
+  const request = { bookingGroupId: "group_1", calendarId: "calendar_1", accessToken: "token", expectedUpdatedAt: new Date(0) }
+  const updateDetails = vi.fn()
+  expect(await replaceBookingGroupCalendarEventIntents({ ...request, intents: [], updateDetails })).toMatchObject({ conflict: true })
+  expect(await cancelBookingGroupCalendarEvents(request)).toMatchObject({ conflict: true })
+  expect(mocks.bookingGroup.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: expect.objectContaining({ id: "group_1", updatedAt: new Date(0) }),
+  }))
+  expect(updateDetails).not.toHaveBeenCalled()
+  expect(mocks.bookingCalendarEvent.updateMany).not.toHaveBeenCalled()
 })

@@ -438,22 +438,25 @@ export async function syncBookingGroupCalendarEvents(input: {
   return results
 }
 
-export async function markBookingGroupCalendarEventsForDeletion(bookingGroupId: string): Promise<number> {
-  const result = await prisma.bookingCalendarEvent.updateMany({
-    where: {
-      bookingGroupId,
-      status: { not: BOOKING_CALENDAR_EVENT_STATUS.cancelled },
-    },
-    data: { status: BOOKING_CALENDAR_EVENT_STATUS.pendingDelete },
+async function beginCalendarChange(
+  tx: Prisma.TransactionClient,
+  id: string,
+  updatedAt: Date,
+  status: "PENDING_GCAL_DELETE" | "PENDING_GCAL_REPLACE",
+) {
+  const { count } = await tx.bookingGroup.updateMany({
+    where: { id, updatedAt },
+    data: { status, pendingExpiresAt: new Date(Date.now() + 60_000) },
   })
-  return result.count
+  return count === 1
 }
 
 export async function cancelBookingGroupCalendarEvents(input: {
+  expectedUpdatedAt?: Date
   bookingGroupId: string
   calendarId: string
   accessToken: string
-}): Promise<{ complete: boolean; results: CalendarEventSyncResult[] }> {
+}): Promise<{ conflict?: boolean; complete: boolean; results: CalendarEventSyncResult[] }> {
   const group = await prisma.bookingGroup.findUnique({
     where: { id: input.bookingGroupId },
     include: {
@@ -463,31 +466,33 @@ export async function cancelBookingGroupCalendarEvents(input: {
   })
   if (!group) return { complete: true, results: [] }
 
-  if (group.calendarEvents.length === 0 && group.gcalEventId) {
-    const slot = group.timeSlots[0]
-    await prisma.bookingCalendarEvent.create({
-      data: {
-        bookingGroupId: group.id,
-        eventId: group.gcalEventId,
-        startValue: slot?.startTime.toISOString() ?? "",
-        endValue: slot?.endTime.toISOString() ?? "",
-        dateOnly: false,
-        summary: `【仮キープ】${group.projectTitle} / ${group.contactName}`,
-        description: group.memo ?? "",
-        colorId: "9",
-        notionTaskType: "仮押さえ",
-        status: BOOKING_CALENDAR_EVENT_STATUS.pendingDelete,
-      },
-    })
-  } else {
-    await markBookingGroupCalendarEventsForDeletion(group.id)
-  }
-
-  await prisma.bookingGroup.update({
-    where: { id: group.id },
-    data: { status: "PENDING_GCAL_DELETE", pendingExpiresAt: new Date(Date.now() + 60_000) },
+  const started = await prisma.$transaction(async (tx) => {
+    if (!await beginCalendarChange(tx, group.id, input.expectedUpdatedAt ?? group.updatedAt, "PENDING_GCAL_DELETE")) return false
+    if (group.calendarEvents.length === 0 && group.gcalEventId) {
+      const slot = group.timeSlots[0]
+      await tx.bookingCalendarEvent.create({
+        data: {
+          bookingGroupId: group.id,
+          eventId: group.gcalEventId,
+          startValue: slot?.startTime.toISOString() ?? "",
+          endValue: slot?.endTime.toISOString() ?? "",
+          dateOnly: false,
+          summary: `【仮キープ】${group.projectTitle} / ${group.contactName}`,
+          description: group.memo ?? "",
+          colorId: "9",
+          notionTaskType: "仮押さえ",
+          status: BOOKING_CALENDAR_EVENT_STATUS.pendingDelete,
+        },
+      })
+    } else {
+      await tx.bookingCalendarEvent.updateMany({
+        where: { bookingGroupId: group.id, status: { not: BOOKING_CALENDAR_EVENT_STATUS.cancelled } },
+        data: { status: BOOKING_CALENDAR_EVENT_STATUS.pendingDelete },
+      })
+    }
+    return true
   })
-
+  if (!started) return { conflict: true, complete: false, results: [] }
   return settleBookingGroupCancellation(input)
 }
 
@@ -524,17 +529,22 @@ export async function settleBookingGroupCancellation(input: {
 }
 
 export async function replaceBookingGroupCalendarEventIntents(input: {
+  expectedUpdatedAt: Date
+  updateDetails: (tx: Prisma.TransactionClient) => Promise<void>
   bookingGroupId: string
   intents: BookingCalendarEventIntent[]
   calendarId: string
   accessToken: string
 }): Promise<{
   complete: boolean
+  conflict?: boolean
   upsertResults: CalendarEventSyncResult[]
   deleteResults: CalendarEventSyncResult[]
 }> {
   const desiredIds = input.intents.map((intent) => intent.eventId)
-  await prisma.$transaction(async (tx) => {
+  const started = await prisma.$transaction(async (tx) => {
+    if (!await beginCalendarChange(tx, input.bookingGroupId, input.expectedUpdatedAt, "PENDING_GCAL_REPLACE")) return false
+    await input.updateDetails(tx)
     for (const intent of input.intents) {
       const existing = await tx.bookingCalendarEvent.findUnique({ where: { eventId: intent.eventId } })
       const changed = Boolean(existing && (
@@ -571,14 +581,9 @@ export async function replaceBookingGroupCalendarEventIntents(input: {
       },
       data: { status: BOOKING_CALENDAR_EVENT_STATUS.superseded },
     })
-    await tx.bookingGroup.update({
-      where: { id: input.bookingGroupId },
-      data: {
-        status: "PENDING_GCAL_REPLACE",
-        pendingExpiresAt: new Date(Date.now() + 60_000),
-      },
-    })
+    return true
   })
+  if (!started) return { conflict: true, complete: false, upsertResults: [], deleteResults: [] }
 
   const upsertResults = await syncBookingGroupCalendarEvents({
     bookingGroupId: input.bookingGroupId,

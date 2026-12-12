@@ -53,6 +53,7 @@ export async function DELETE(
   if (!calendarId) return NextResponse.json({ error: "calendar_unavailable" }, { status: 503 })
   const { token } = await getCachedCalendarAccessToken(CALENDAR_TOKEN_USER_ID)
   const cancellation = await cancelBookingGroupCalendarEvents({ bookingGroupId: id, calendarId, accessToken: token })
+  if (cancellation.conflict) return NextResponse.json({ error: "booking_not_changeable" }, { status: 409 })
   if (!cancellation.complete) {
     return respond({ status: 202, body: { status: "pending_reconcile", bookingGroupId: id } })
   }

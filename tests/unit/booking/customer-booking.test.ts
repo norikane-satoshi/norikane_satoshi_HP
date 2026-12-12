@@ -73,6 +73,7 @@ function event(overrides: Record<string, unknown>) {
 function group(overrides: Record<string, unknown> = {}) {
   return {
     id: "group_1",
+    updatedAt: new Date(0),
     createdAt: new Date("2099-05-01T00:00:00Z"),
     status: "NEEDS_SCHEDULE",
     projectTitle: "MV",
@@ -109,7 +110,13 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.stubEnv("GOOGLE_CALENDAR_BUSY_SOURCE_ID", "calendar_1")
   mocks.getCalendarEvent.mockResolvedValue({ id: "group1", privateProperties: {}, notionTaskType: "仮押さえ" })
-  mocks.replace.mockResolvedValue({ complete: true, upsertResults: [], deleteResults: [] })
+  mocks.replace.mockImplementation(async ({ updateDetails }) => {
+    await updateDetails?.({
+      bookingGroup: { update: mocks.groupUpdate },
+      bookingTimeSlot: { update: mocks.slotUpdate, deleteMany: mocks.slotDeleteMany },
+    })
+    return { complete: true, upsertResults: [], deleteResults: [] }
+  })
   mocks.cancel.mockResolvedValue({ complete: true, results: [] })
   mocks.settle.mockResolvedValue({ complete: true, results: [] })
   mocks.writesEnabled.mockReturnValue(true)
@@ -290,10 +297,23 @@ describe("cancelling a booking", () => {
     const result = await cancelCustomerBooking({ bookingGroupId: "group_1", userId: "user_1", isAdmin: false, now: NOW })
 
     expect(result.status).toBe(200)
-    expect(mocks.cancel).toHaveBeenCalledWith({ bookingGroupId: "group_1", calendarId: "calendar_1", accessToken: "token" })
+    expect(mocks.cancel).toHaveBeenCalledWith({ expectedUpdatedAt: new Date(0), bookingGroupId: "group_1", calendarId: "calendar_1", accessToken: "token" })
     expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
       subject: "【LINE予約キャンセル】MV",
       lines: expect.arrayContaining(["日程: 2099/06/10(水)", expect.stringContaining("補足: 素材は後日")]),
     }))
   })
+})
+
+it("does not change details or notify twice when another operation wins", async () => {
+  mocks.replace.mockResolvedValueOnce({ conflict: true })
+  mocks.cancel.mockResolvedValueOnce({ conflict: true })
+  mocks.findUnique.mockResolvedValue(group())
+  const request = { bookingGroupId: "group_1", userId: "user_1", isAdmin: false, now: NOW }
+  expect((await changeCustomerBooking({
+    ...request, change: { details, requestedDates: ["2099-06-11"] },
+  })).status).toBe(409)
+  expect((await cancelCustomerBooking(request)).status).toBe(409)
+  expect(mocks.groupUpdate).not.toHaveBeenCalled()
+  expect(mocks.notify).not.toHaveBeenCalled()
 })

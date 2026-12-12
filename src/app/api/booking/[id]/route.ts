@@ -144,6 +144,7 @@ export async function DELETE(
     if (cancellation.unavailable) {
       return NextResponse.json({ error: "calendar_unavailable" }, { status: 503 })
     }
+    if (cancellation.conflict) return NextResponse.json({ error: "booking_not_changeable" }, { status: 409 })
     if (!cancellation.complete) {
       return NextResponse.json(
         { status: "pending_reconcile", bookingGroupId: booking.bookingGroupId },
@@ -160,6 +161,7 @@ export async function DELETE(
   if (cancellation.unavailable) {
     return NextResponse.json({ error: "calendar_unavailable" }, { status: 503 })
   }
+  if (cancellation.conflict) return NextResponse.json({ error: "booking_not_changeable" }, { status: 409 })
   if (!cancellation.complete) {
     return NextResponse.json(
       { status: "pending_reconcile", bookingGroupId: booking.bookingGroupId },

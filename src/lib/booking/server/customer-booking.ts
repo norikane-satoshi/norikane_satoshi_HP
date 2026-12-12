@@ -45,6 +45,7 @@ const CONFIRMED_TASK_TYPE = "本予約"
 const bookingGroupSelect = {
   id: true,
   createdAt: true,
+  updatedAt: true,
   gcalEventId: true,
   status: true,
   projectTitle: true,
@@ -79,6 +80,7 @@ const bookingGroupSelect = {
 type BookingGroupRecord = {
   id: string
   createdAt: Date
+  updatedAt: Date
   gcalEventId: string | null
   status: string
   projectTitle: string
@@ -465,34 +467,35 @@ export async function changeCustomerBooking(input: {
     })
   }
 
-  await prisma.$transaction(async (tx) => {
-    await tx.bookingGroup.update({
-      where: { id: group.id },
-      data: {
-        projectTitle: details.projectTitle,
-        contactName: details.contactName,
-        companyName: nullable(details.companyName),
-        phone: nullable(details.phone),
-        memo: nullable(details.memo),
-      },
-    })
-    if (after.kind === "meeting") {
-      await tx.bookingTimeSlot.update({
-        where: { id: group.timeSlots[0].id },
-        data: { startTime: new Date(after.slot.start), endTime: new Date(after.slot.end) },
-      })
-    } else if (group.timeSlots.length > 0) {
-      // A chat booking's whole-day slots become plain requested dates, like a calendar request.
-      await tx.bookingTimeSlot.deleteMany({ where: { bookingGroupId: group.id } })
-    }
-  })
-
   const replacement = await replaceBookingGroupCalendarEventIntents({
     bookingGroupId: group.id,
     intents,
     calendarId: calendar.calendarId,
     accessToken: calendar.accessToken,
+    expectedUpdatedAt: group.updatedAt,
+    updateDetails: async (tx) => {
+      await tx.bookingGroup.update({
+        where: { id: group.id },
+        data: {
+          projectTitle: details.projectTitle,
+          contactName: details.contactName,
+          companyName: nullable(details.companyName),
+          phone: nullable(details.phone),
+          memo: nullable(details.memo),
+        },
+      })
+      if (after.kind === "meeting") {
+        await tx.bookingTimeSlot.update({
+          where: { id: group.timeSlots[0].id },
+          data: { startTime: new Date(after.slot.start), endTime: new Date(after.slot.end) },
+        })
+      } else if (group.timeSlots.length > 0) {
+        // A chat booking's whole-day slots become plain requested dates, like a calendar request.
+        await tx.bookingTimeSlot.deleteMany({ where: { bookingGroupId: group.id } })
+      }
+    },
   })
+  if (replacement.conflict) return { status: 409, body: { error: "booking_not_changeable" } }
   // The owner is told about the customer's own changes, not about the changes he makes himself.
   if (group.customer.userId === input.userId) {
     await notifyOwnerOfCustomerChange({ group: { ...group, projectTitle: details.projectTitle }, action: "変更", before, after, description })
@@ -521,7 +524,9 @@ export async function cancelCustomerBooking(input: {
     bookingGroupId: group.id,
     calendarId: calendar.calendarId,
     accessToken: calendar.accessToken,
+    expectedUpdatedAt: group.updatedAt,
   })
+  if (cancellation.conflict) return { status: 409, body: { error: "booking_not_changeable" } }
   if (group.customer.userId === input.userId) {
     const description = createDescription(calendarInput(group, currentDetails(group), view.schedule))
     await notifyOwnerOfCustomerChange({ group, action: "キャンセル", before: view.schedule, after: view.schedule, description })
