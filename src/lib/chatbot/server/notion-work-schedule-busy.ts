@@ -25,9 +25,50 @@ type BusyInterval = {
   source: "notion_work"
 }
 
+type BusyCandidate = { interval: BusyInterval; eventId: string }
+
+function eventIdOf(row: PageObjectResponse): string {
+  const id = row.properties.gcal_event_id
+  return id?.type === "rich_text" ? id.rich_text.map(part => part.plain_text).join("").trim() : ""
+}
+
+// Notion can lag behind the booking DB. Recheck even when the Notion read was cached.
+async function cancelledIds(ids: string[]): Promise<Set<string>> {
+  const inRange = [...new Set(ids.filter(Boolean))]
+  if (!inRange.length) return new Set()
+  try {
+    const { prisma } = await import("@/lib/prisma")
+    const cancelledGroup = { status: { in: ["PENDING_GCAL_DELETE", "CANCELLED"] } }
+    const [events, legacy] = await Promise.all([
+      prisma.bookingCalendarEvent.findMany({
+        where: {
+          eventId: { in: inRange },
+          OR: [{ status: { in: ["PENDING_DELETE", "CANCELLED"] } }, { bookingGroup: cancelledGroup }],
+        },
+        select: { eventId: true },
+      }),
+      prisma.bookingGroup.findMany({
+        where: { ...cancelledGroup, gcalEventId: { in: inRange } },
+        select: { gcalEventId: true },
+      }),
+    ])
+    const removed = new Set(events.map(event => event.eventId))
+    for (const group of legacy) if (group.gcalEventId) removed.add(group.gcalEventId)
+    return removed
+  } catch {
+    console.warn("[notion-work] cancellation lookup failed")
+    return new Set()
+  }
+}
+
+async function activeIntervals(items: BusyCandidate[]) {
+  const removed = await cancelledIds(items.map(item => item.eventId))
+  return items.filter(item => !removed.has(item.eventId)).map(item => item.interval)
+}
+
 type CacheEntry = {
   expiresAt: number
-  value: BusyInterval[]
+  value: BusyCandidate[]
 }
 
 const cache = new Map<string, CacheEntry>()
@@ -39,16 +80,12 @@ export function clearNotionWorkScheduleBusyCacheForTests() {
 export async function getNotionWorkScheduleBusyIntervals(args: {
   from: string
   to: string
+  useCache?: boolean
 }): Promise<BusyInterval[]> {
   const cacheKey = `${args.from}|${args.to}|${IB_WORK_DATA_SOURCE_ID}`
   const now = Date.now()
   const cached = cache.get(cacheKey)
-  if (cached && cached.expiresAt > now) return cached.value
-
-  const notion = getNotionClient()
-  if (!notion) {
-    throw new Error("NOTION_TOKEN is required to read IB_仕事 scheduled rows.")
-  }
+  if (args.useCache !== false && cached && cached.expiresAt > now) return activeIntervals(cached.value)
 
   const from = new Date(args.from)
   const to = new Date(args.to)
@@ -56,12 +93,12 @@ export async function getNotionWorkScheduleBusyIntervals(args: {
     return []
   }
 
-  const results = await queryWorkSchedulePages(args.to)
-
-  const intervals = results
-    .map(toBusyInterval)
-    .filter((interval): interval is BusyInterval => interval !== null)
-    .filter((interval) => overlaps(interval, from, to))
+  const results = await queryWorkSchedulePages(from, to)
+  const intervals = results.flatMap(row => {
+    const interval = toBusyInterval(row)
+    return interval ? [{ interval, eventId: eventIdOf(row) }] : []
+  })
+  if (args.useCache === false) return activeIntervals(intervals)
 
   const writeTime = Date.now()
   for (const [key, entry] of cache) {
@@ -76,7 +113,7 @@ export async function getNotionWorkScheduleBusyIntervals(args: {
     if (oldestKey !== undefined) cache.delete(oldestKey)
   }
 
-  return intervals
+  return activeIntervals(intervals)
 }
 
 export async function getNotionWorkTentativeDateKeys(args: {
@@ -86,7 +123,7 @@ export async function getNotionWorkTentativeDateKeys(args: {
   const from = parseNotionDate(args.from, false)
   const to = parseNotionDate(args.to, false)
   if (!(from < to)) return []
-  return collectTentativeDateKeys(await queryWorkSchedulePages(args.to), from, to)
+  return collectTentativeDateKeys(await activeWorkPages(from, to), from, to)
 }
 
 /**
@@ -99,12 +136,11 @@ export async function getNotionMeetingBlocks(args: {
 }): Promise<{ busy: BusyInterval[]; tentativeDateKeys: string[] }> {
   const from = new Date(args.from)
   const to = new Date(args.to)
-  const rows = (await queryWorkSchedulePages(args.to)).filter((row) => !isHomePrepRow(row))
+  const rows = (await activeWorkPages(from, to)).filter((row) => !isHomePrepRow(row))
   return {
     busy: rows
       .map(toBusyInterval)
-      .filter((interval): interval is BusyInterval => interval !== null)
-      .filter((interval) => overlaps(interval, from, to)),
+      .filter((interval): interval is BusyInterval => interval !== null),
     tentativeDateKeys: collectTentativeDateKeys(rows, from, to),
   }
 }
@@ -131,7 +167,13 @@ function isFullPage(row: QueryDataSourceResponse["results"][number]): row is Pag
   return "properties" in row
 }
 
-async function queryWorkSchedulePages(to: string): Promise<PageObjectResponse[]> {
+async function activeWorkPages(from: Date, to: Date) {
+  const rows = await queryWorkSchedulePages(from, to)
+  const removed = await cancelledIds(rows.map(eventIdOf))
+  return rows.filter(row => !removed.has(eventIdOf(row)))
+}
+
+async function queryWorkSchedulePages(from: Date, to: Date): Promise<PageObjectResponse[]> {
   const notion = getNotionClient()
   if (!notion) {
     throw new Error("NOTION_TOKEN is required to read IB_仕事 scheduled rows.")
@@ -144,7 +186,7 @@ async function queryWorkSchedulePages(to: string): Promise<PageObjectResponse[]>
       data_source_id: IB_WORK_DATA_SOURCE_ID,
       filter: {
         property: SCHEDULED_AT_PROPERTY,
-        date: { on_or_before: to },
+        date: { on_or_before: to.toISOString() },
       },
       sorts: [{ property: SCHEDULED_AT_PROPERTY, direction: "ascending" }],
       page_size: 100,
@@ -152,7 +194,12 @@ async function queryWorkSchedulePages(to: string): Promise<PageObjectResponse[]>
     })
 
     for (const row of response.results) {
-      if (isFullPage(row)) results.push(row)
+      if (!isFullPage(row)) continue
+      const date = row.properties[SCHEDULED_AT_PROPERTY]
+      if (date?.type !== "date" || !date.date?.start) continue
+      const start = parseNotionDate(date.date.start, false)
+      const end = date.date.end ? parseNotionDate(date.date.end, true) : endOfJstDay(start)
+      if (start < to && end > from) results.push(row)
     }
     if (!response.has_more || !response.next_cursor) break
     cursor = response.next_cursor
@@ -249,10 +296,4 @@ function parseNotionDate(value: string, endExclusive: boolean): Date {
 function endOfJstDay(date: Date): Date {
   const jst = new Date(date.getTime() + JST_OFFSET_MS)
   return new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth(), jst.getUTCDate() + 1) - JST_OFFSET_MS)
-}
-
-function overlaps(interval: BusyInterval, from: Date, to: Date): boolean {
-  const start = new Date(interval.start)
-  const end = new Date(interval.end)
-  return start.getTime() < to.getTime() && end.getTime() > from.getTime()
 }

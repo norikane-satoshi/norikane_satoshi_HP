@@ -2,8 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
+  cancelled: vi.fn(),
+  legacy: vi.fn(),
   getNotionClient: vi.fn(),
 }))
+
+vi.mock("@/lib/prisma", () => ({ prisma: {
+  bookingCalendarEvent: { findMany: mocks.cancelled },
+  bookingGroup: { findMany: mocks.legacy },
+} }))
 
 vi.mock("@/lib/notion/server/client", () => ({
   IB_WORK_DATA_SOURCE_ID: "ib_work",
@@ -60,6 +67,28 @@ describe("notion work schedule busy reader", () => {
       has_more: false,
       next_cursor: null,
     })
+  })
+
+  it("rechecks cancellations on warm busy reads, tentative dates and meetings, counting rows on DB failure", async () => {
+    const rows = ["busy", "hold", "legacy", "outside"].map((id, i) => {
+      const row = page({ start: "2026-07-" + (15 + i) }, i === 1 ? "仮押さえ" : "本予約")
+      return { ...row, properties: { ...row.properties, gcal_event_id: { type: "rich_text", rich_text: [{ plain_text: id }] } } }
+    })
+    mocks.query.mockResolvedValue({ results: rows })
+    mocks.cancelled.mockResolvedValue([])
+    mocks.legacy.mockResolvedValue([])
+    const range = { from: "2026-07-01", to: "2026-08-01" }
+    expect(await getNotionWorkScheduleBusyIntervals(range)).toHaveLength(3)
+    mocks.cancelled.mockResolvedValue([{ eventId: "busy" }, { eventId: "hold" }])
+    mocks.legacy.mockResolvedValue([{ gcalEventId: "legacy" }])
+    const remaining = await getNotionWorkScheduleBusyIntervals(range)
+    expect(remaining).toHaveLength(1)
+    expect(remaining[0].start).toBe("2026-07-17T15:00:00.000Z")
+    expect(await getNotionWorkTentativeDateKeys(range)).toEqual([])
+    expect(await getNotionMeetingBlocks(range)).toEqual({ busy: remaining, tentativeDateKeys: [] })
+    mocks.cancelled.mockRejectedValue(new Error("offline"))
+    expect(await getNotionWorkScheduleBusyIntervals(range)).toHaveLength(3)
+    expect(await getNotionWorkTentativeDateKeys(range)).toEqual(["2026-07-16"])
   })
 
   it("busies timed rows and date-only non-仮押さえ rows, exposing 仮押さえ as tentative keys", async () => {
