@@ -1,6 +1,14 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Page, type Route } from "@playwright/test"
 
 const assistantName = "AI 相談窓口"
+
+// The widget warms the message route with a body-less GET when it opens; answer it like the
+// real route (204) so only sent messages reach a test's fake reply.
+async function answeredWarmUp(route: Route): Promise<boolean> {
+  if (route.request().method() === "POST") return false
+  await route.fulfill({ status: 204 })
+  return true
+}
 
 async function clearWidgetState(page: Page) {
   await page.addInitScript(() => window.localStorage.clear())
@@ -55,6 +63,7 @@ test.describe("root chatbot entry", () => {
     await clearWidgetState(page)
     let postedMessage: string | undefined
     await page.route("**/api/chatbot/message", async (route) => {
+      if (await answeredWarmUp(route)) return
       const requestBody = route.request().postDataJSON() as { message?: string }
       postedMessage = requestBody.message
       await route.fulfill({
@@ -72,8 +81,8 @@ test.describe("root chatbot entry", () => {
             kind: "choice-panel",
             choiceSet: {
               id: "final-medium",
-              question: "最終媒体を教えてください",
-              choices: [{ id: "web", label: "Web" }],
+              question: "最終媒体をすべて選んでください",
+              choices: [{ id: "web", label: "Web公開" }],
             },
           },
         }),
@@ -89,8 +98,9 @@ test.describe("root chatbot entry", () => {
     await expectChatbotOpen(page)
     await page.getByLabel("相談内容").fill("Web CM の相談です")
     await page.getByRole("button", { name: "送信" }).click()
-    await expect(page.getByRole("region", { name: "最終媒体を教えてください" })).toBeVisible()
-    await expect(page.getByRole("button", { name: "Web" })).toBeVisible()
+    // Choice panels use the site's fixed question wording and choices (project-conditions.ts).
+    await expect(page.getByRole("region", { name: "最終媒体をすべて選んでください" })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Web公開" })).toBeVisible()
     expect(postedMessage).toBe("Web CM の相談です")
   })
 
@@ -113,6 +123,7 @@ test.describe("root chatbot entry", () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await clearWidgetStateOnce(page)
     await page.route("**/api/chatbot/message", async (route) => {
+      if (await answeredWarmUp(route)) return
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -128,10 +139,10 @@ test.describe("root chatbot entry", () => {
             kind: "choice-panel",
             choiceSet: {
               id: "additional-work",
-              question: "追加作業を選んでください",
+              question: "カラグレ以外の追加作業はありますか",
               selectionMode: "multiple",
               choices: [
-                { id: "retouch", label: "消し物/レタッチ" },
+                { id: "retouch", label: "消し物" },
                 { id: "skin-retouch", label: "肌修正" },
                 { id: "other", label: "その他" },
               ],
@@ -153,7 +164,7 @@ test.describe("root chatbot entry", () => {
 
     await chatbot.getByLabel("相談内容").fill("Web CM の相談です")
     await chatbot.getByRole("button", { name: "送信" }).click()
-    await expect(chatbot.getByRole("region", { name: "追加作業を選んでください" })).toBeVisible()
+    await expect(chatbot.getByRole("region", { name: "カラグレ以外の追加作業はありますか" })).toBeVisible()
     await chatbot.getByRole("button", { name: "その他" }).click()
     await chatbot.getByLabel("その他の内容").fill("短尺版も相談したい")
     await expect(chatbot.getByRole("button", { name: "選択を送信" })).toBeVisible()
@@ -161,7 +172,7 @@ test.describe("root chatbot entry", () => {
     await page.reload()
     const restoredChatbot = page.getByRole("complementary", { name: assistantName })
     await expect(restoredChatbot.getByRole("button", { name: "通常表示に戻す" })).toBeVisible()
-    await expect(restoredChatbot.getByRole("region", { name: "追加作業を選んでください" })).toBeVisible()
+    await expect(restoredChatbot.getByRole("region", { name: "カラグレ以外の追加作業はありますか" })).toBeVisible()
 
     await restoredChatbot.getByRole("button", { name: "通常表示に戻す" }).click()
     await expect(restoredChatbot.getByRole("button", { name: "全画面表示に切り替え" })).toBeVisible()
@@ -172,6 +183,7 @@ test.describe("root chatbot entry", () => {
     await clearWidgetState(page)
     const postedBodies: Array<{ message?: string; editTargetMessageId?: string }> = []
     await page.route("**/api/chatbot/message", async (route) => {
+      if (await answeredWarmUp(route)) return
       const body = route.request().postDataJSON() as { message?: string; editTargetMessageId?: string }
       postedBodies.push(body)
       await route.fulfill({
