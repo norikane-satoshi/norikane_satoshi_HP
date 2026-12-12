@@ -7,6 +7,7 @@ import { auth } from "@/auth"
 import { enforceBodyLimit } from "@/lib/api/server/body-limit"
 import { isAdmin } from "@/lib/auth/server/is-admin"
 import { findConflictingBookings } from "@/lib/booking/server/conflicts"
+import { readConfirmed } from "@/lib/booking/server/customer-booking"
 import { findAccessibleSlot, type AccessibleBooking } from "@/lib/booking/server/edit-access"
 import { cancelBookingGroupCalendarEvents } from "@/lib/booking/server/calendar-event-lifecycle"
 import { sendBookingTimeChangedEmail } from "@/lib/booking/server/email"
@@ -84,12 +85,15 @@ async function getAccessibleBooking(id: string): Promise<AccessibleBookingResult
   return { booking, userId }
 }
 
-function assertMutable(booking: AccessibleBooking) {
+async function assertMutable(booking: AccessibleBooking) {
   if (booking.scope !== "admin" && isPastBooking(booking)) {
     return NextResponse.json({ error: "past_booking_locked" }, { status: 403 })
   }
   if (!canMutateBooking(booking)) {
     return NextResponse.json({ error: "not_found" }, { status: 404 })
+  }
+  if (booking.scope !== "admin" && (booking.details.status !== "CONFIRMED" || await readConfirmed(booking) !== false)) {
+    return NextResponse.json({ error: "booking_not_changeable" }, { status: 409 })
   }
   return null
 }
@@ -129,7 +133,7 @@ export async function DELETE(
   if (mode !== "cancel" && mode !== "hard") {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 })
   }
-  const mutableResponse = assertMutable(booking)
+  const mutableResponse = await assertMutable(booking)
   if (mutableResponse) return mutableResponse
 
   if (mode === "hard") {
@@ -184,7 +188,7 @@ export async function PATCH(
 
   const booking = result.booking
   const userId = result.userId
-  const mutableResponse = assertMutable(booking)
+  const mutableResponse = await assertMutable(booking)
   if (mutableResponse) return mutableResponse
 
   const raw = (await request.json().catch(() => null)) as {

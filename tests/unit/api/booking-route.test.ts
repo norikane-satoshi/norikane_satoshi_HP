@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   findMeetingDays: vi.fn(),
   refreshCalendarAccessToken: vi.fn(),
   createCalendarEvent: vi.fn(),
+  getCalendarEvent: vi.fn(),
   cancelBookingGroupCalendarEvents: vi.fn(),
   getCachedCalendarAccessToken: vi.fn(),
   calendarEventRows: [] as Array<Record<string, unknown>>,
@@ -86,6 +87,7 @@ vi.mock("@/lib/line/messaging", () => ({ sendLineBookingReceipt: mocks.sendLineB
 vi.mock("@/lib/google-calendar/server", () => ({
   CALENDAR_TOKEN_USER_ID: "satoshi-calendar-owner",
   createCalendarEvent: mocks.createCalendarEvent,
+  getCalendarEvent: mocks.getCalendarEvent,
   refreshCalendarAccessToken: mocks.refreshCalendarAccessToken,
 }))
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }))
@@ -757,6 +759,7 @@ describe("/api/booking/[id]", () => {
     process.env.GOOGLE_CALENDAR_BUSY_SOURCE_ID = "calendar_1"
     mocks.findConflictingBookings.mockResolvedValue([])
     mocks.getCachedCalendarAccessToken.mockResolvedValue({ token: "access_token", refreshMs: 0 })
+    mocks.getCalendarEvent.mockResolvedValue({ notionTaskType: "仮押さえ" })
     mocks.cancelBookingGroupCalendarEvents.mockResolvedValue({ complete: true, results: [] })
   })
 
@@ -783,6 +786,7 @@ describe("/api/booking/[id]", () => {
         teamId: null,
         status: "CONFIRMED",
         gcalEventId: null,
+        calendarEvents: [],
         bufferBeforeHours: 1,
         bufferAfterHours: 1,
         customer: { userId: "user_1" },
@@ -799,6 +803,20 @@ describe("/api/booking/[id]", () => {
       },
     }
   }
+
+  it.each(["PENDING_GCAL_DELETE", "CANCELLED", "PENDING_GCAL_REPLACE", "CONFIRMED"])(
+    "protects a %s slot during a transition or after owner confirmation", async (status) => {
+      mocks.auth.mockResolvedValue({ user: { id: "user_1" } })
+      mocks.prisma.bookingTimeSlot.findUnique.mockResolvedValue(ownedSlot({ bookingGroup: {
+        status, calendarEvents: [{ eventId: "event1", status: "CONFIRMED", notionTaskType: "仮押さえ" }],
+      } }))
+      mocks.getCalendarEvent.mockResolvedValue({ notionTaskType: "本予約" })
+      expect((await DELETE(new NextRequest("http://localhost/api/booking/slot_1"), context())).status).toBe(409)
+      expect((await PATCH(request({ action: "update_details", memo: "test" }), context())).status).toBe(409)
+      expect(mocks.cancelBookingGroupCalendarEvents).not.toHaveBeenCalled()
+      expect(mocks.prisma.bookingGroup.update).not.toHaveBeenCalled()
+    },
+  )
 
   it("deletes an owned slot and clears its Google Calendar event", async () => {
     mocks.auth.mockResolvedValue({ user: { id: "user_1" } })

@@ -45,6 +45,7 @@ const CONFIRMED_TASK_TYPE = "本予約"
 const bookingGroupSelect = {
   id: true,
   createdAt: true,
+  gcalEventId: true,
   status: true,
   projectTitle: true,
   contactName: true,
@@ -78,6 +79,7 @@ const bookingGroupSelect = {
 type BookingGroupRecord = {
   id: string
   createdAt: Date
+  gcalEventId: string | null
   status: string
   projectTitle: string
   contactName: string
@@ -125,7 +127,7 @@ export type BookingView = {
   note: string | null
 }
 
-function activeEvents(group: BookingGroupRecord) {
+function activeEvents<T extends { status: string }>(group: { calendarEvents: T[] }) {
   return group.calendarEvents.filter((event) => !INACTIVE_EVENT_STATUSES.has(event.status))
 }
 
@@ -202,8 +204,14 @@ export function bookingStatus(
 }
 
 /** Whether the owner has confirmed (本予約) any live calendar event of this booking; null if the calendar can't be read. */
-async function readConfirmed(group: BookingGroupRecord): Promise<boolean | null> {
+export async function readConfirmed(group: {
+  calendarEvents: { eventId: string; status: string; notionTaskType: string | null }[]
+  gcalEventId?: string | null
+}): Promise<boolean | null> {
   const events = activeEvents(group)
+  if (group.calendarEvents.length === 0 && group.gcalEventId) {
+    events.push({ eventId: group.gcalEventId, status: "CONFIRMED", notionTaskType: null })
+  }
   if (events.some((event) => event.notionTaskType === CONFIRMED_TASK_TYPE)) return true
   if (events.length === 0) return false
   const calendarId = process.env.GOOGLE_CALENDAR_BUSY_SOURCE_ID
@@ -219,7 +227,7 @@ async function readConfirmed(group: BookingGroupRecord): Promise<boolean | null>
 
 function needsConfirmationLookup(group: BookingGroupRecord, schedule: BookingSchedule, now: Date): boolean {
   const end = scheduleEndMs(schedule)
-  return group.status !== "CANCELLED" && !(end !== null && end <= now.getTime()) && activeEvents(group).length > 0
+  return group.status !== "CANCELLED" && !(end !== null && end <= now.getTime()) && (activeEvents(group).length > 0 || Boolean(group.gcalEventId))
 }
 
 /** 補足 as the customer wrote it: the 希望日 line added at booking time is shown as the schedule instead. */
