@@ -15,6 +15,7 @@ import {
   isOfferedMeetingSlot,
   jstDateKey,
   meetingLengthOf,
+  meetingMethodFromTitle,
   MEETING_METHODS,
   type MeetingMethod,
 } from "@/lib/booking/domain/meeting"
@@ -141,9 +142,8 @@ function dateKeysBetween(start: string, endExclusive: string): string[] {
 export function bookingSchedule(group: BookingGroupRecord): BookingSchedule {
   const events = activeEvents(group)
   const slots = group.timeSlots.map((slot) => ({ start: slot.startTime.toISOString(), end: slot.endTime.toISOString() }))
-  const meetingEvent = events.find((event) => isMeetingTitle(event.summary))
-  if (meetingEvent && slots[0]) {
-    const method = MEETING_METHODS.find((item) => meetingEvent.summary.includes(`（${item}）`)) ?? MEETING_METHODS[0]
+  const method = events.map(event => meetingMethodFromTitle(event.summary)).find(Boolean)
+  if (method && slots[0]) {
     return { kind: "meeting", slot: slots[0], method }
   }
   const eventDates = events.filter((event) => event.dateOnly).flatMap((event) => dateKeysBetween(event.startValue, event.endValue))

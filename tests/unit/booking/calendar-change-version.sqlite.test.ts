@@ -15,7 +15,11 @@ import type { BookingCalendarEventIntent } from "@/lib/booking/server/calendar-e
 const directory = mkdtempSync(join(tmpdir(), "hp-change-version-test-"))
 const url = `file:${join(directory, "test.db")}`
 const db = new PrismaClient({ adapter: new PrismaLibSql({ url }) })
+const email = vi.fn().mockResolvedValue({})
+const line = vi.fn().mockResolvedValue({ ok: true })
 beforeAll(async () => {
+  vi.doMock("@/lib/booking/server/email", () => ({ sendBookingConfirmedEmail: email }))
+  vi.doMock("@/lib/line/messaging", () => ({ sendLineBookingReceipt: line }))
   const schema = execFileSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "diff", "--from-empty", "--to-schema", "prisma/schema.prisma", "--script"], { encoding: "utf8", timeout: 240_000, stdio: ["ignore", "pipe", "pipe"] })
   const sql = createClient({ url })
   await sql.executeMultiple(schema)
@@ -33,6 +37,8 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.$disconnect()
   rmSync(directory, { recursive: true, force: true })
+  vi.doUnmock("@/lib/booking/server/email")
+  vi.doUnmock("@/lib/line/messaging")
   vi.doUnmock("@/lib/prisma")
   vi.doUnmock("@/lib/google-calendar/server")
 })
@@ -114,4 +120,23 @@ it("changes with the version it was read with, and refuses a stale one", async (
   })
   expect(refused.conflict).toBe(true)
   expect((await db.bookingGroup.findUniqueOrThrow({ where: { id: stale.id } })).projectTitle).toBe("changestale")
+})
+
+it.each(["email", "line", "already", "cancelled"])("only the first pending confirmation sends a receipt (%s)", async channel => {
+  email.mockClear()
+  line.mockClear()
+  const { confirmRecoveredBooking } = await import("@/lib/booking/server/create-booking")
+  const { id } = await makeBooking(channel)
+  const status = channel === "already" ? "CONFIRMED" : channel === "cancelled" ? "CANCELLED" : "PENDING_GCAL"
+  await db.bookingGroup.update({ where: { id }, data: {
+    status, customerEmail: "receipt@example.com", lineUserId: channel === "line" ? "line-id" : null,
+    timeSlots: { create: { startTime: new Date("2027-01-09T01:00Z"), endTime: new Date("2027-01-09T02:00Z"), status } },
+  } })
+  await confirmRecoveredBooking(id, "event" + channel)
+  await confirmRecoveredBooking(id, "event" + channel)
+  const group = await db.bookingGroup.findUniqueOrThrow({ where: { id }, include: { timeSlots: true } })
+  expect(group.status).toBe(channel === "cancelled" ? "CANCELLED" : "CONFIRMED")
+  expect(group.timeSlots[0].status).toBe(group.status)
+  expect(email).toHaveBeenCalledTimes(channel === "email" ? 1 : 0)
+  expect(line).toHaveBeenCalledTimes(channel === "line" ? 1 : 0)
 })

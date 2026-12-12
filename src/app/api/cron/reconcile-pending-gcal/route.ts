@@ -18,6 +18,7 @@ import {
   syncCalendarEventIntent,
   syncCalendarCancellation,
 } from "@/lib/booking/server/calendar-event-lifecycle"
+import { confirmRecoveredBooking } from "@/lib/booking/server/create-booking"
 import { settleBooking } from "@/lib/booking/server/settle-booking"
 import { prisma } from "@/lib/prisma"
 
@@ -121,7 +122,7 @@ async function settleBookingGroupFromManagedEvents(bookingGroupId: string): Prom
   if (!events.every((event) => event.status === BOOKING_CALENDAR_EVENT_STATUS.confirmed)) return
   const primaryEventId = events[0]?.eventId ?? null
   if (group.status === "PENDING_GCAL") {
-    await settleBooking(bookingGroupId, "CONFIRMED", primaryEventId)
+    await confirmRecoveredBooking(bookingGroupId, primaryEventId)
     return
   }
   await prisma.bookingGroup.update({
@@ -170,6 +171,7 @@ export async function GET(request: NextRequest) {
             {
               status: BOOKING_CALENDAR_EVENT_STATUS.confirmed,
               OR: [
+                { bookingGroup: { status: "PENDING_GCAL" } },
                 { lastVerifiedAt: null },
                 { lastVerifiedAt: { lt: verifyBefore } },
               ],
@@ -253,14 +255,15 @@ export async function GET(request: NextRequest) {
         })
 
         if (event) {
-          await settleBooking(bookingGroup.id, "CONFIRMED", event.id)
-          counters.reconciledCount += 1
+          const settled = bookingGroup.status === "PENDING_GCAL"
+            ? await confirmRecoveredBooking(bookingGroup.id, event.id)
+            : await settleBooking(bookingGroup.id, "CONFIRMED", event.id, "PENDING_GCAL_MOVE")
+          if (settled) counters.reconciledCount += 1
           continue
         }
 
         if (bookingGroup.status === "PENDING_GCAL") {
-          await settleBooking(bookingGroup.id, "FAILED")
-          counters.failedCount += 1
+          if (await settleBooking(bookingGroup.id, "FAILED", undefined, "PENDING_GCAL")) counters.failedCount += 1
         } else if (bookingGroup.status === "PENDING_GCAL_MOVE") {
           await rollbackMove(bookingGroup)
           counters.rollbackCount += 1

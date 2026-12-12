@@ -47,6 +47,7 @@ async function loadCreateBooking() {
     },
     bookingGroup: {
       findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       create: vi.fn().mockResolvedValue({
         id: "group_1",
         timeSlots: [],

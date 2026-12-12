@@ -26,6 +26,11 @@ export type MeetingSlot = { start: string; end: string }
 export type MeetingDay = { date: string; slots: MeetingSlot[] }
 type Interval = { start: string; end: string }
 
+export function meetingMethodFromTitle(title: string): MeetingMethod | undefined {
+  if (!isMeetingTitle(title)) return undefined
+  return MEETING_METHODS.find(method => title.includes(`（${method}）`)) ?? MEETING_METHODS[0]
+}
+
 export function isMeetingTitle(title: string | null | undefined): boolean {
   return (title ?? "").trim().replace(/^【仮キープ】\s*/, "").startsWith(MEETING_TITLE_MARK)
 }

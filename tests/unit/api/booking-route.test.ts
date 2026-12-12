@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
       findUnique: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
     bookingCalendarEvent: {
       createMany: vi.fn(),
@@ -179,6 +180,7 @@ function mockHappyPath() {
     id: "group_1",
     timeSlots: [{ id: "slot_1" }],
   })
+  mocks.prisma.bookingGroup.updateMany.mockResolvedValue({ count: 1 })
   mocks.prisma.bookingGroup.update.mockResolvedValue({})
   mocks.prisma.bookingTimeSlot.updateMany.mockResolvedValue({ count: 1 })
   process.env.GOOGLE_CALENDAR_BUSY_SOURCE_ID = "calendar_1"
@@ -630,10 +632,17 @@ describe("POST /api/booking", () => {
     vi.unstubAllEnvs()
   })
 
+  it("skips the initial receipt if reconciliation already won confirmation", async () => {
+    mockHappyPath()
+    mocks.prisma.bookingGroup.updateMany.mockResolvedValueOnce({ count: 0 })
+    await POST(request(validBooking()))
+    expect(mocks.sendBookingConfirmedEmail).not.toHaveBeenCalled()
+  })
+
   it("does not persist a confirmed group if its slots fail to commit", async () => {
     mockHappyPath()
     let status = "PENDING_GCAL"
-    mocks.prisma.bookingGroup.update.mockImplementationOnce(async ({ data }) => { status = data.status })
+    mocks.prisma.bookingGroup.updateMany.mockImplementationOnce(async ({ data }) => { status = data.status; return { count: 1 } })
     mocks.prisma.bookingTimeSlot.updateMany.mockRejectedValueOnce(new Error("slot update failed"))
     mocks.prisma.$transaction.mockImplementation(async callback => {
       const before = status

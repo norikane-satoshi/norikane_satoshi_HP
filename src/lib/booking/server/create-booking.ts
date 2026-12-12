@@ -31,7 +31,8 @@ import {
 import { sendLineBookingReceipt } from "@/lib/line/messaging"
 import { hasLockedDate } from "./requested-date-conflict"
 import { dateKeysForSlot } from "@/lib/booking/domain/public-availability"
-import { formatMeetingSlot, isJstAllDayInterval, isOfferedMeetingSlot } from "@/lib/booking/domain/meeting"
+import { activeEvents } from "./calendar-event-rules"
+import { meetingMethodFromTitle, formatMeetingSlot, isJstAllDayInterval, isOfferedMeetingSlot } from "@/lib/booking/domain/meeting"
 import { settleBooking } from "@/lib/booking/server/settle-booking"
 import { findMeetingDays } from "@/lib/booking/server/meeting-slots"
 import { prisma } from "@/lib/prisma"
@@ -82,8 +83,10 @@ export function createSummary(input: BookingApiInput): string {
   return `【仮キープ】${input.projectTitle} / ${input.contactName}`
 }
 
+type ReceiptInput = Pick<BookingApiInput, "projectTitle" | "memo" | "selectedSlots" | "requestedDates" | "requestedDateRange" | "meetingMethod">
+
 function createBookingEmailArgs(
-  input: BookingApiInput,
+  input: ReceiptInput,
   to: string,
   bookingGroupId: string,
 ): BookingEmailArgs {
@@ -99,13 +102,13 @@ function createBookingEmailArgs(
   }
 }
 
-function getRequestedDateSelection(input: BookingApiInput): BookingDateSelection | null {
+function getRequestedDateSelection(input: ReceiptInput): BookingDateSelection | null {
   if ((input.requestedDates ?? []).length > 0) return { dates: input.requestedDates }
   if (input.requestedDateRange) return bookingDateRangeToSelection(input.requestedDateRange)
   return null
 }
 
-function getScheduleLabel(input: BookingApiInput): string {
+function getScheduleLabel(input: ReceiptInput): string {
   if (input.meetingMethod && input.selectedSlots[0]) return formatMeetingSlot(input.selectedSlots[0])
   if (input.selectedSlots.length > 0) {
     return input.selectedSlots.map((slot) => formatBookingSlot(slot.start, slot.end)).join(" / ")
@@ -127,7 +130,7 @@ async function warnOnEmailFailure(task: Promise<unknown>, tag: string) {
 }
 
 async function sendTentativeHoldEmail(
-  input: BookingApiInput,
+  input: ReceiptInput,
   to: string | null,
   bookingGroupId: string,
 ) {
@@ -139,7 +142,7 @@ async function sendTentativeHoldEmail(
 }
 
 async function sendCustomerReceipt(
-  input: BookingApiInput,
+  input: ReceiptInput,
   to: string | null,
   bookingGroupId: string,
   scheduleLabel: string,
@@ -179,6 +182,28 @@ async function sendCustomerReceipt(
   }
 
   await sendTentativeHoldEmail(input, to, bookingGroupId)
+}
+
+export async function confirmRecoveredBooking(bookingGroupId: string, eventId: string | null) {
+  const group = await prisma.bookingGroup.findUnique({
+    where: { id: bookingGroupId },
+    select: {
+      customerEmail: true, lineUserId: true, projectTitle: true, memo: true, originatedFrom: true,
+      timeSlots: { orderBy: { startTime: "asc" }, select: { startTime: true, endTime: true } },
+      calendarEvents: { select: { summary: true, status: true } },
+    },
+  })
+  const won = await settleBooking(bookingGroupId, "CONFIRMED", eventId, "PENDING_GCAL")
+  if (!won || !group || !(group.customerEmail || group.lineUserId)) return won
+  const input: ReceiptInput = {
+    projectTitle: group.projectTitle,
+    memo: group.originatedFrom === "chatbot" ? (group.memo ?? "").replace(/^希望日: [^\n]*\n?/u, "") : group.memo ?? "",
+    selectedSlots: group.timeSlots.map(slot => ({ start: slot.startTime.toISOString(), end: slot.endTime.toISOString() })),
+    requestedDates: [],
+    meetingMethod: activeEvents(group).map(event => meetingMethodFromTitle(event.summary)).find(Boolean) ?? "",
+  }
+  await sendCustomerReceipt(input, group.customerEmail, bookingGroupId, getScheduleLabel(input), group.lineUserId)
+  return true
 }
 
 /** The LINE user of a LINE-login account. The LINE login and Messaging API channels share one provider, so it is also the push target. */
@@ -491,9 +516,9 @@ export async function createBookingFromApiInput({
   }
 
   if (!calendarId) {
-    await settleBooking(bookingGroup.id, "CONFIRMED", null)
+    const won = await settleBooking(bookingGroup.id, "CONFIRMED", null, "PENDING_GCAL")
     invalidateCalendarFreeBusyCacheForUser(userId, teamId)
-    await sendCustomerReceipt(input, userEmail, bookingGroup.id, scheduleLabel, lineUserId)
+    if (won) await sendCustomerReceipt(input, userEmail, bookingGroup.id, scheduleLabel, lineUserId)
     logPrivacySafeChatbotEvent({
       event: "booking_calendar_write_skipped",
       reason: "missing_calendar_id",
@@ -535,8 +560,9 @@ export async function createBookingFromApiInput({
     }
   }
 
+  let won: boolean
   try {
-    await settleBooking(bookingGroup.id, "CONFIRMED", gcalEventId)
+    won = await settleBooking(bookingGroup.id, "CONFIRMED", gcalEventId, "PENDING_GCAL")
   } catch (error) {
     const errorCode = operationalErrorCode(error)
     logPrivacySafeChatbotEvent({
@@ -570,7 +596,7 @@ export async function createBookingFromApiInput({
   }
 
   invalidateCalendarFreeBusyCacheForUser(userId, teamId)
-  await sendCustomerReceipt(input, userEmail, bookingGroup.id, scheduleLabel, lineUserId)
+  if (won) await sendCustomerReceipt(input, userEmail, bookingGroup.id, scheduleLabel, lineUserId)
 
   return {
     body: {
@@ -633,20 +659,7 @@ async function existingIdempotentBookingResult(existing: {
       }
       const primaryEventId = results[0]?.eventId ?? null
       if (existing.timeSlots.length > 0 && effectiveStatus === "PENDING_GCAL") {
-        await prisma.$transaction([
-          prisma.bookingGroup.update({
-            where: { id: existing.id },
-            data: {
-              status: "CONFIRMED",
-              gcalEventId: primaryEventId,
-              pendingExpiresAt: null,
-            },
-          }),
-          prisma.bookingTimeSlot.updateMany({
-            where: { bookingGroupId: existing.id },
-            data: { status: "CONFIRMED" },
-          }),
-        ])
+        await confirmRecoveredBooking(existing.id, primaryEventId)
         effectiveStatus = "CONFIRMED"
       } else {
         await prisma.bookingGroup.update({

@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   cleanupExpiredChatbotConversations: vi.fn(),
+  receipt: vi.fn(),
   getCachedCalendarAccessToken: vi.fn(),
   getCalendarEvent: vi.fn(),
   deleteCalendarEventWithAccessToken: vi.fn(),
   prisma: {
     bookingGroup: {
       findMany: vi.fn(),
+      updateMany: vi.fn(),
       findUnique: vi.fn(),
       update: vi.fn(),
     },
@@ -27,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 
+vi.mock("@/lib/booking/server/email", () => ({ sendBookingConfirmedEmail: mocks.receipt }))
 vi.mock("@/lib/chatbot/server/cleanup-conversations", () => ({
   cleanupExpiredChatbotConversations: mocks.cleanupExpiredChatbotConversations,
 }))
@@ -95,6 +98,7 @@ describe("GET /api/cron/reconcile-pending-gcal", () => {
     mocks.getCachedCalendarAccessToken.mockResolvedValue({ token: "access_token" })
     mocks.prisma.bookingGroup.findMany.mockResolvedValue([])
     mocks.prisma.bookingGroup.findUnique.mockResolvedValue(null)
+    mocks.prisma.bookingGroup.updateMany.mockResolvedValue({ count: 1 })
     mocks.prisma.bookingGroup.update.mockResolvedValue({})
     mocks.prisma.bookingCalendarEvent.findMany.mockResolvedValue([])
     mocks.prisma.bookingCalendarEvent.update.mockResolvedValue({})
@@ -144,6 +148,10 @@ describe("GET /api/cron/reconcile-pending-gcal", () => {
 
   it("repairs PENDING_GCAL to CONFIRMED when the Google Calendar event exists", async () => {
     mocks.prisma.bookingGroup.findMany.mockResolvedValue([group()])
+    mocks.prisma.bookingGroup.findUnique.mockResolvedValue({
+      customerEmail: "retry@example.com", projectTitle: "retry", calendarEvents: [],
+      timeSlots: [{ startTime: new Date("2027-01-09T01:00Z"), endTime: new Date("2027-01-09T02:00Z") }],
+    })
     mocks.getCalendarEvent.mockResolvedValue({ id: "cl123abc" })
     const GET = await loadGet()
 
@@ -162,13 +170,14 @@ describe("GET /api/cron/reconcile-pending-gcal", () => {
       eventPendingCount: 0,
       chatbotCleanup: { ok: true, ...chatbotCleanup },
     })
+    expect(mocks.receipt).toHaveBeenCalledWith(expect.objectContaining({ to: "retry@example.com" }))
     expect(mocks.getCalendarEvent).toHaveBeenCalledWith({
       calendarId: "calendar_1",
       eventId: "cl123abc",
       accessToken: "access_token",
     })
-    expect(mocks.prisma.bookingGroup.update).toHaveBeenCalledWith({
-      where: { id: "clwxyz123abc" },
+    expect(mocks.prisma.bookingGroup.updateMany).toHaveBeenCalledWith({
+      where: { id: "clwxyz123abc", status: "PENDING_GCAL" },
       data: {
         status: "CONFIRMED",
         gcalEventId: "cl123abc",
@@ -197,8 +206,8 @@ describe("GET /api/cron/reconcile-pending-gcal", () => {
       eventPendingCount: 0,
       chatbotCleanup: { ok: true, ...chatbotCleanup },
     })
-    expect(mocks.prisma.bookingGroup.update).toHaveBeenCalledWith({
-      where: { id: "clwxyz123abc" },
+    expect(mocks.prisma.bookingGroup.updateMany).toHaveBeenCalledWith({
+      where: { id: "clwxyz123abc", status: "PENDING_GCAL" },
       data: {
         status: "FAILED",
         pendingExpiresAt: null,
