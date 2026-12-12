@@ -214,8 +214,47 @@ describe("createBookingFromApiInput", () => {
     expect(service.sendBookingConfirmedEmail).not.toHaveBeenCalled()
   })
 
+  const replayOwner = { customer: { userId: "public_chatbot_user_1" }, customerEmail: "client@example.com" }
+
+  it.each([
+    { customer: { userId: "other" } },
+    { customerEmail: "other@example.com" },
+    { status: "PENDING_GCAL_DELETE" },
+    { status: "PENDING_GCAL_REPLACE" },
+  ])("does not replay an unrelated or changing booking %j", async (override) => {
+    service.prisma.bookingGroup.findUnique.mockResolvedValueOnce({
+      ...replayOwner, id: "unrelated", status: "CONFIRMED", timeSlots: [], ...override,
+      calendarEvents: [{ status: "PENDING_DELETE" }],
+    })
+    const result = await service.createBookingFromApiInput({
+      input: bookingInput(), originatedFrom: "chatbot", idempotencyKey: "11111111-1111-4111-8111-111111111111",
+      userId: "public_chatbot_user_1", userEmail: "client@example.com",
+    })
+    expect(result.status).toBe(409)
+    expect(result.body).not.toHaveProperty("bookingGroupId")
+    expect(service.prisma.calendarToken.findUnique).not.toHaveBeenCalled()
+  })
+
+  it("holds every selected chat work day, including nonconsecutive days across New Year", async () => {
+    await service.createBookingFromApiInput({
+      input: bookingInput({
+        selectedSlots: [
+          { start: "2026-12-30T15:00:00.000Z", end: "2026-12-31T15:00:00.000Z" },
+          { start: "2027-01-01T15:00:00.000Z", end: "2027-01-02T15:00:00.000Z" },
+        ],
+      }),
+      originatedFrom: "chatbot", userId: "public_chatbot_user_1", userEmail: "client@example.com",
+    })
+    expect(service.calendarEventRows.map(({ startValue, endValue }) => [startValue, endValue])).toEqual([
+      ["2026-12-30T15:00:00.000Z", "2026-12-31T15:00:00.000Z"],
+      ["2027-01-01T15:00:00.000Z", "2027-01-02T15:00:00.000Z"],
+    ])
+    expect(service.createCalendarEvent).toHaveBeenCalledTimes(2)
+  })
+
   it("returns the existing chatbot booking for the same idempotency key without repeating side effects", async () => {
     service.prisma.bookingGroup.findUnique.mockResolvedValueOnce({
+      ...replayOwner,
       id: "group_existing",
       status: "NEEDS_SCHEDULE",
       timeSlots: [],
@@ -248,6 +287,7 @@ describe("createBookingFromApiInput", () => {
 
   it("returns a retried meeting booking instead of refusing its own slot as taken", async () => {
     service.prisma.bookingGroup.findUnique.mockResolvedValueOnce({
+      ...replayOwner,
       id: "group_meeting",
       status: "CONFIRMED",
       timeSlots: [],
@@ -280,7 +320,7 @@ describe("createBookingFromApiInput", () => {
   it("recovers an idempotency race from the unique database constraint", async () => {
     service.prisma.bookingGroup.findUnique
       .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: "group_winner", status: "NEEDS_SCHEDULE", timeSlots: [] })
+      .mockResolvedValueOnce({ ...replayOwner, id: "group_winner", status: "NEEDS_SCHEDULE", timeSlots: [] })
     service.prisma.bookingGroup.create.mockRejectedValueOnce(
       Object.assign(new Error("unique"), { code: "P2002" }),
     )
@@ -512,6 +552,7 @@ describe("createBookingFromApiInput", () => {
     expect(first).toMatchObject({ status: 202, body: { status: "pending_reconcile" } })
 
     service.prisma.bookingGroup.findUnique.mockResolvedValueOnce({
+      ...replayOwner,
       id: "group_1",
       status: "NEEDS_SCHEDULE",
       timeSlots: [],

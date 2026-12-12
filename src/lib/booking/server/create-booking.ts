@@ -285,12 +285,22 @@ export async function createBookingFromApiInput({
     .filter((value): value is string => Boolean(value))
     .join("\n")
 
-  if (idempotencyKey) {
+  async function replay(key: string) {
     const existing = await prisma.bookingGroup.findUnique({
-      where: { chatbotIdempotencyKey: idempotencyKey },
-      include: { timeSlots: true, calendarEvents: true },
+      where: { chatbotIdempotencyKey: key },
+      include: { timeSlots: true, calendarEvents: true, customer: { select: { userId: true } } },
     })
-    if (existing) return existingIdempotentBookingResult(existing, calendarId)
+    if (!existing) return null
+    if (existing.customer.userId !== userId || existing.customerEmail?.trim().toLowerCase() !== userEmail?.trim().toLowerCase()
+      || (existing.status.startsWith("PENDING") && existing.status !== "PENDING_GCAL")) {
+      return { status: 409, body: { error: "booking_conflict" } }
+    }
+    return existingIdempotentBookingResult(existing, calendarId)
+  }
+
+  if (idempotencyKey) {
+    const result = await replay(idempotencyKey)
+    if (result) return result
   }
   // After the replay check: a retried meeting must get its own booking back, not "taken" by itself.
   if (input.meetingMethod && !isOfferedMeetingSlot(await findMeetingDays(), primarySlot)) {
@@ -355,16 +365,16 @@ export async function createBookingFromApiInput({
       })
       const baseEventId = sanitizeGcalEventId(created.id)
       const calendarEventIntents: BookingCalendarEventIntent[] = hasSelectedSlots
-        ? [{
-            eventId: baseEventId,
-            startValue: primarySlot.start,
-            endValue: primarySlot.end,
+        ? slots.map((slot, index) => ({
+            eventId: index === 0 ? baseEventId : `${baseEventId}s${index}`,
+            startValue: slot.start,
+            endValue: slot.end,
             dateOnly: false,
             summary: createSummary(input),
             description: createDescription(input),
             colorId: "9",
             notionTaskType: notionTaskType ?? "仮押さえ",
-          }]
+          }))
         : (requestedDateSelection?.dates.length
             ? buildRequestedDateCalendarEventIntents({
                 bookingGroupId: created.id,
@@ -380,12 +390,9 @@ export async function createBookingFromApiInput({
     }, { maxWait: 5000, timeout: 10000 })
   } catch (error) {
     if (!idempotencyKey || !isUniqueConstraintViolation(error)) throw error
-    const existing = await prisma.bookingGroup.findUnique({
-      where: { chatbotIdempotencyKey: idempotencyKey },
-      include: { timeSlots: true, calendarEvents: true },
-    })
-    if (!existing) throw error
-    return existingIdempotentBookingResult(existing, calendarId)
+    const result = await replay(idempotencyKey)
+    if (!result) throw error
+    return result
   }
 
   const bookingIds = bookingGroup.timeSlots.map((slot) => slot.id)
@@ -597,6 +604,19 @@ async function existingIdempotentBookingResult(existing: {
         .join(" / ")
     : "候補日未選択"
 
+  if (effectiveStatus === "FAILED") {
+    return {
+      status: 502,
+      body: { error: "calendar_unavailable", bookingGroupId: existing.id, idempotentReplay: true },
+    }
+  }
+  if (effectiveStatus === "CANCELLED") {
+    return {
+      status: 409,
+      body: { error: "booking_cancelled", bookingGroupId: existing.id, idempotentReplay: true },
+    }
+  }
+
   const hasPendingCalendarEvents = existing.calendarEvents?.some((event) =>
     event.status === "PENDING_CREATE" || event.status === "PENDING_UPDATE" || event.status === "PENDING_DELETE") ?? false
   if (hasPendingCalendarEvents && calendarId) {
@@ -656,18 +676,6 @@ async function existingIdempotentBookingResult(existing: {
     }
   }
 
-  if (effectiveStatus === "FAILED") {
-    return {
-      status: 502,
-      body: { error: "calendar_unavailable", bookingGroupId: existing.id, idempotentReplay: true },
-    }
-  }
-  if (effectiveStatus === "CANCELLED") {
-    return {
-      status: 409,
-      body: { error: "booking_cancelled", bookingGroupId: existing.id, idempotentReplay: true },
-    }
-  }
   if (effectiveStatus === "PENDING_GCAL") {
     return {
       status: 202,

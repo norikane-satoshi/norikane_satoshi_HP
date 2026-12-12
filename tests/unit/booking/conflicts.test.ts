@@ -122,10 +122,12 @@ describe("findConflictingBookings", () => {
           endTime: { gt: new Date("2026-06-10T01:30:00.000Z") },
           status: { in: ["PENDING_GCAL", "CONFIRMED"] },
           bookingGroup: expect.objectContaining({
-            status: { in: ["PENDING_GCAL", "CONFIRMED"] },
             OR: expect.arrayContaining([
-              { pendingExpiresAt: null },
-              { pendingExpiresAt: { gt: expect.any(Date) } },
+              { status: "PENDING_GCAL_REPLACE" },
+              {
+                status: { in: ["PENDING_GCAL", "CONFIRMED"] },
+                OR: [{ pendingExpiresAt: null }, { pendingExpiresAt: { gt: expect.any(Date) } }],
+              },
             ]),
           }),
         }),
@@ -167,6 +169,17 @@ describe("findConflictingBookings", () => {
         where: expect.not.objectContaining({ id: expect.anything() }),
       }),
     )
+  })
+
+  it("holds a changed meeting while the calendar retries past its first retry time", async () => {
+    const slot = {
+      id: "slot", status: "CONFIRMED",
+      bookingGroup: { status: "PENDING_GCAL_REPLACE", pendingExpiresAt: new Date(0) },
+    }
+    mocks.prisma.bookingTimeSlot.findMany.mockResolvedValue([slot])
+    await expect(findConflictingBookings(
+      new Date("2099-06-10T01:00:00Z"), new Date("2099-06-10T02:00:00Z"),
+    )).resolves.toEqual([slot])
   })
 
   it("filters expired PENDING_GCAL holds out of conflicts", async () => {

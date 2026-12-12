@@ -45,10 +45,9 @@ export async function findConflictingBookings(
       endTime: { gt: start },
       status: { in: activeStatuses },
       bookingGroup: {
-        status: { in: activeStatuses },
         OR: [
-          { pendingExpiresAt: null },
-          { pendingExpiresAt: { gt: now } },
+          { status: "PENDING_GCAL_REPLACE" },
+          { status: { in: activeStatuses }, OR: [{ pendingExpiresAt: null }, { pendingExpiresAt: { gt: now } }] },
         ],
       },
     },
@@ -72,6 +71,7 @@ export async function findConflictingBookings(
 
   return slots.filter((slot) => {
     if (!activeStatuses.includes(slot.status as "PENDING_GCAL" | "CONFIRMED")) return false
+    if (slot.bookingGroup.status === "PENDING_GCAL_REPLACE") return true
     if (!activeStatuses.includes(slot.bookingGroup.status as "PENDING_GCAL" | "CONFIRMED")) return false
     const expiresAt = slot.bookingGroup.pendingExpiresAt
     return expiresAt === null || expiresAt > now
