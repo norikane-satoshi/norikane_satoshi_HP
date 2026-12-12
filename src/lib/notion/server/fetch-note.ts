@@ -1,4 +1,5 @@
 import { unstable_cache } from "next/cache"
+import { cache } from "react"
 import {
   getNotionClient,
   IB_NOTE_DATA_SOURCE_ID,
@@ -107,6 +108,7 @@ async function _queryPublishedImpl(
   for (let i = 0; i < 10; i += 1) {
     const resp: QueryDataSourceResponse = await notion.dataSources.query({
       data_source_id: IB_NOTE_DATA_SOURCE_ID,
+      filter_properties: [TITLE_PROPERTY, SLUG_PROPERTY, LANGUAGE_PROPERTY, PUBLISHED_PROPERTY],
       filter,
       sorts: [{ timestamp: "created_time", direction: "ascending" }],
       page_size: 100,
@@ -137,6 +139,7 @@ async function _queryBySlugImpl(slugEquals: string): Promise<PageObjectResponse[
   for (let i = 0; i < 10; i += 1) {
     const resp: QueryDataSourceResponse = await notion.dataSources.query({
       data_source_id: IB_NOTE_DATA_SOURCE_ID,
+      filter_properties: [TITLE_PROPERTY, SLUG_PROPERTY, LANGUAGE_PROPERTY, PUBLISHED_PROPERTY],
       filter,
       sorts: [{ timestamp: "created_time", direction: "ascending" }],
       page_size: 100,
@@ -158,11 +161,11 @@ const queryPublished = unstable_cache(
   { tags: ["notes"] }
 )
 
-const queryBySlug = unstable_cache(
+const queryBySlug = cache(unstable_cache(
   _queryBySlugImpl,
   ["notion-query-by-slug"],
   { tags: ["notes"] }
-)
+))
 
 export async function listPublishedNotes(): Promise<NoteSummary[]> {
   const pages = await queryPublished()
@@ -234,9 +237,8 @@ const listAllBlocks = unstable_cache(
   { tags: ["notes"] }
 )
 
-export async function getPublishedNoteBySlug(
-  slug: string
-): Promise<NoteFull | null> {
+// Metadata and the page can miss the persistent notes cache concurrently.
+export const getPublishedNoteBySlug = cache(async (slug: string): Promise<NoteFull | null> => {
   const pages = await queryPublished(slug)
   const page = pages[0]
   if (!page) return null
@@ -244,4 +246,4 @@ export async function getPublishedNoteBySlug(
   if (!summary) return null
   const blocks = await listAllBlocks(page.id)
   return { ...summary, blocks }
-}
+})

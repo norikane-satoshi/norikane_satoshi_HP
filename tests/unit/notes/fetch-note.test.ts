@@ -4,6 +4,17 @@ const mocks = vi.hoisted(() => ({
   getNotionClient: vi.fn(),
   query: vi.fn(),
   listChildren: vi.fn(),
+  render: new Map<unknown, Map<string, unknown>>(),
+}))
+
+// Simulate one React render at a time, with the persistent Next cache always cold.
+vi.mock("react", () => ({
+  cache: (fn: (slug: string) => unknown) => (slug: string) => {
+    const calls = mocks.render.get(fn) ?? new Map<string, unknown>()
+    mocks.render.set(fn, calls)
+    if (!calls.has(slug)) calls.set(slug, fn(slug))
+    return calls.get(slug)
+  },
 }))
 
 vi.mock("next/cache", () => ({
@@ -20,6 +31,7 @@ vi.mock("@/lib/notion/server/client", () => ({
 }))
 
 import {
+  getNotePublicationStatusBySlug,
   getPublishedNoteBySlug,
   listPublishedNotes,
 } from "@/lib/notion/server/fetch-note"
@@ -64,9 +76,33 @@ function paragraph(id: string, hasChildren = false) {
 
 describe("notion note fetching", () => {
   beforeEach(() => {
+    mocks.render.clear()
     mocks.getNotionClient.mockReset()
     mocks.query.mockReset()
     mocks.listChildren.mockReset()
+  })
+
+  it("shares concurrent metadata and page loads only within the same render and slug", async () => {
+    mocks.getNotionClient.mockReturnValue({
+      dataSources: { query: mocks.query },
+      blocks: { children: { list: mocks.listChildren } },
+    })
+    mocks.query.mockResolvedValueOnce({
+      results: [page({ id: "n1", title: "Title", slug: "one" })],
+    }).mockResolvedValue({ results: [] })
+    mocks.listChildren.mockResolvedValue({ results: [paragraph("body")] })
+    const notes = await Promise.all([getPublishedNoteBySlug("one"), getPublishedNoteBySlug("one")])
+    expect(notes[0]?.blocks).toHaveLength(1)
+    expect(notes[1]).toEqual(notes[0])
+    expect(mocks.query).toHaveBeenCalledTimes(1)
+    expect(mocks.listChildren).toHaveBeenCalledTimes(1)
+    expect(await getPublishedNoteBySlug("other")).toBeNull()
+    expect(await Promise.all([getNotePublicationStatusBySlug("other"), getNotePublicationStatusBySlug("other")]))
+      .toEqual(["missing", "missing"])
+    expect(mocks.query).toHaveBeenCalledTimes(3)
+    mocks.render.clear()
+    expect(await getPublishedNoteBySlug("one")).toBeNull()
+    expect(mocks.query).toHaveBeenCalledTimes(4)
   })
 
   it("returns empty/null results when the Notion client is unavailable", async () => {
