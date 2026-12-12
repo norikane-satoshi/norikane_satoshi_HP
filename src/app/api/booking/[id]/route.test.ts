@@ -39,6 +39,7 @@ function createSlot(input: SlotInput = {}) {
       dueDate: "2099-06-01",
       teamId: "team_1",
       status: "CONFIRMED",
+      calendarEvents: [],
       gcalEventId: "gcalEventId" in input ? input.gcalEventId : "gcal_1",
       bufferBeforeHours: 1,
       bufferAfterHours: 1,
@@ -123,6 +124,7 @@ async function loadRoute(
   vi.doMock("@/lib/prisma", () => ({ prisma }))
   vi.doMock("@/lib/google-calendar/server", () => ({
     CALENDAR_TOKEN_USER_ID: "satoshi-calendar-owner",
+    getCalendarEvent: vi.fn().mockResolvedValue({ notionTaskType: "仮押さえ" }),
     updateCalendarEvent,
   }))
   vi.doMock("@/lib/booking/server/calendar-event-lifecycle", () => ({
