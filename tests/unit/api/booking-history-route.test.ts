@@ -31,6 +31,7 @@ describe("GET /api/booking/history", () => {
     vi.stubEnv("GOOGLE_CALENDAR_BUSY_SOURCE_ID", "calendar_1")
     mocks.prisma.$transaction.mockImplementation((fn) => fn(mocks.prisma))
     mocks.prisma.user.findUnique.mockResolvedValue({ email: "satoshi@example.com", emailVerified: null })
+    mocks.prisma.bookingGroup.updateMany.mockResolvedValue({ count: 0 })
   })
 
   it("returns 401 when unauthenticated", async () => {

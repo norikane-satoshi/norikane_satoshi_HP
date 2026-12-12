@@ -16,6 +16,8 @@ type RateLimitName =
   | "cspReportIp"
   | "chatbotAuditSession"
   | "chatbotMessageIp"
+  | "chatClaimIp"
+  | "chatClaimEmail"
 
 type RateLimitConfig = {
   prefix: string
@@ -47,6 +49,9 @@ const RATE_LIMITS: Record<RateLimitName, RateLimitConfig> = {
   chatbotAuditSession: { prefix: "chatbot:audit:session", tokens: 120, window: "1 m" },
   // Each chatbot message calls Gemini; this stops scripted floods from draining the shared prepaid balance.
   chatbotMessageIp: { prefix: "chatbot:message:ip", tokens: 30, window: "10 m" },
+  // Each request can mail a claim link; keep it to what a person would ask for.
+  chatClaimIp: { prefix: "booking:chat-claim:ip", tokens: 5, window: "10 m" },
+  chatClaimEmail: { prefix: "booking:chat-claim:email", tokens: 3, window: "1 h" },
 }
 
 const redis =
@@ -119,7 +124,7 @@ export async function rateLimited(
 export async function limitByIp(
   limiterName: Extract<
     RateLimitName,
-    "signupIp" | "forgotPasswordIp" | "verifyEmailIp" | "contactIp" | "cspReportIp" | "chatbotMessageIp"
+    "signupIp" | "forgotPasswordIp" | "verifyEmailIp" | "contactIp" | "cspReportIp" | "chatbotMessageIp" | "chatClaimIp"
   >,
   request: Request,
   message?: string,

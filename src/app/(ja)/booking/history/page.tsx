@@ -4,6 +4,7 @@ import { redirect } from "next/navigation"
 
 import { auth } from "@/auth"
 import { BookingHistoryActions } from "@/components/booking/booking-history-actions"
+import { BookingHistoryClaim } from "@/components/booking/booking-history-claim"
 import type { BookingView } from "@/lib/booking/server/customer-booking"
 import { listBookingHistoryForUser } from "@/lib/booking/server/history"
 
@@ -29,6 +30,13 @@ function displayValue(value: string | null): string {
 }
 
 const scheduleHeading = { meeting: "打ち合わせ", dates: "希望日", timed: "日時" } as const
+
+/** What happened when the link in a claim email was opened (see /api/booking/history/claim/[token]). */
+const claimMessages: Record<string, string> = {
+  done: "チャットで申し込んだ予約を、この一覧に表示しました。",
+  invalid: "リンクが正しくないか、期限（24時間）が切れています。もう一度、確認メールを送ってください。",
+  other_account: "確認メールを送ったときと同じアカウントでログインしてから、リンクを開いてください。",
+}
 
 function BookingHistoryCard({ booking }: { booking: BookingView }) {
   return (
@@ -64,12 +72,18 @@ function BookingHistoryCard({ booking }: { booking: BookingView }) {
   )
 }
 
-export default async function BookingHistoryPage() {
+export default async function BookingHistoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ claim?: string | string[] }>
+}) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) redirect("/api/auth/signin?callbackUrl=/booking/history")
 
   const bookings = await listBookingHistoryForUser(userId)
+  const { claim } = await searchParams
+  const claimMessage = typeof claim === "string" ? claimMessages[claim] : undefined
 
   return (
     <section className="hp-section-shell py-12 md:py-16">
@@ -83,6 +97,10 @@ export default async function BookingHistoryPage() {
           </Link>
         </div>
 
+        {claimMessage ? (
+          <p className="booking-history__claim-result" role="status">{claimMessage}</p>
+        ) : null}
+
         <div className="booking-history__list">
           {bookings.length > 0 ? (
             bookings.map((booking) => <BookingHistoryCard key={booking.id} booking={booking} />)
@@ -90,6 +108,8 @@ export default async function BookingHistoryPage() {
             <p className="booking-history__empty glass-card-sm">送信済みの日程相談はまだありません。</p>
           )}
         </div>
+
+        <BookingHistoryClaim />
       </div>
     </section>
   )

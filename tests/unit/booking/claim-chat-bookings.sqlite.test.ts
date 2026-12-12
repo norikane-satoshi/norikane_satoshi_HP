@@ -55,6 +55,29 @@ it("claims only verified anonymous chat bookings and never reassigns ownership o
   expect((await db.bookingGroup.findUniqueOrThrow({ where: { id: mine.id } })).customerId).toBe(customer.id)
 })
 
+it("moves an address's anonymous chat bookings to a LINE account only through the confirmed address", async () => {
+  const { claimChatBookingsForEmail, hasClaimableChatBookings } = await import("@/lib/booking/server/claim-chat-bookings")
+  const anonymous = await db.customer.findFirstOrThrow({ where: { user: { email: "chatbot-booking@norikane.studio" } } })
+  const lineUser = await db.user.create({ data: { name: "LINE の人" } })
+  const someone = await db.user.create({ data: { email: "someone@example.com", customer: { create: { displayName: "Someone" } } }, include: { customer: true } })
+  const make = (email: string, customerId: string, originatedFrom = "chatbot") => db.bookingGroup.create({ data: { customerId, originatedFrom, customerEmail: email, projectTitle: "Line test", contactName: "Line" } })
+  const sent = await make(" Line@Example.com ", anonymous.id)
+  const otherAddress = await make("other-line@example.com", anonymous.id)
+  const owned = await make("line@example.com", someone.customer!.id)
+  const webForm = await make("line@example.com", anonymous.id, "web")
+
+  expect(await hasClaimableChatBookings("LINE@example.com")).toBe(true)
+  expect(await claimChatBookingsForEmail(lineUser.id, "line@example.com")).toBe(1)
+  const customer = await db.customer.findUniqueOrThrow({ where: { userId: lineUser.id } })
+  expect(customer.displayName).toBe("LINE の人")
+  expect((await db.bookingGroup.findUniqueOrThrow({ where: { id: sent.id } })).customerId).toBe(customer.id)
+  expect((await db.bookingGroup.findUniqueOrThrow({ where: { id: otherAddress.id } })).customerId).toBe(anonymous.id)
+  expect((await db.bookingGroup.findUniqueOrThrow({ where: { id: owned.id } })).customerId).toBe(someone.customer!.id)
+  expect((await db.bookingGroup.findUniqueOrThrow({ where: { id: webForm.id } })).customerId).toBe(anonymous.id)
+  expect(await hasClaimableChatBookings("line@example.com")).toBe(false)
+  expect(await claimChatBookingsForEmail(lineUser.id, "line@example.com")).toBe(0)
+})
+
 it("retains panel provenance atomically when an edited request is interrupted", async () => {
   const { coordinateChatbotMessageRequest, replaceChatbotMessageRequestUserMessage } = await import("@/lib/chatbot/server/message-request-coordinator")
   const choice = { choiceSet: { id: "attendance-days", question: "何日？", choices: [{ id: "2", label: "2日" }] }, selectedIds: ["2"], selectedLabels: ["2日"] }

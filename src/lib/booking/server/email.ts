@@ -110,7 +110,7 @@ function paragraphsToHtml(lines: string[]): string {
 }
 
 async function sendBookingEmail(args: {
-  tag: "tentative_hold" | "time_changed" | "owner_notification"
+  tag: "tentative_hold" | "time_changed" | "owner_notification" | "chat_claim"
   to: string
   replyTo?: string
   subject: string
@@ -284,6 +284,25 @@ export function buildMeetingRequestEmail(args: MeetingRequestEmailArgs) {
     ...signatureLines(),
   ]
   return { subject, lines, text: lines.join("\n"), html: paragraphsToHtml(lines) }
+}
+
+/** The link a signed-in customer asks for to see the chat bookings they sent with this address. */
+export function buildChatBookingClaimEmail(args: { link: string }) {
+  const subject = "チャットでのお申し込みの確認 / のりかね映像設計室"
+  const lines = [
+    "チャットでいただいたお申し込みを、ログイン中のアカウントの予約一覧に表示するためのメールです。",
+    "下記のリンクを、確認メールを送ったときと同じアカウントでログインした状態で開いてください（24時間有効）。",
+    "",
+    args.link,
+    "",
+    "このメールにお心当たりがない場合は、リンクを開かずに破棄してください。",
+    ...signatureLines(),
+  ]
+  return { subject, lines }
+}
+
+export async function sendChatBookingClaimEmail(args: { to: string; link: string }): Promise<BookingEmailResult> {
+  return sendBookingEmail({ tag: "chat_claim", to: args.to, ...buildChatBookingClaimEmail(args) })
 }
 
 export async function sendMeetingRequestEmail(args: MeetingRequestEmailArgs): Promise<BookingEmailResult> {

@@ -1,0 +1,76 @@
+import { NextRequest } from "next/server"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  hasClaimableChatBookings: vi.fn(),
+  sendChatBookingClaimEmail: vi.fn(),
+  limitByIp: vi.fn(),
+  rateLimited: vi.fn(),
+}))
+
+vi.mock("@/auth", () => ({ auth: mocks.auth }))
+vi.mock("@/lib/booking/server/claim-chat-bookings", () => ({ hasClaimableChatBookings: mocks.hasClaimableChatBookings }))
+vi.mock("@/lib/booking/server/email", () => ({ sendChatBookingClaimEmail: mocks.sendChatBookingClaimEmail }))
+vi.mock("@/lib/auth/server/timing-safe", () => ({ randomDelay: async () => undefined }))
+vi.mock("@/lib/rate-limit/server", () => ({
+  limitByIp: mocks.limitByIp,
+  rateLimited: mocks.rateLimited,
+  rateLimitEmailIdentifier: (email: string) => `id:${email}`,
+}))
+
+import { readChatClaimToken } from "@/lib/booking/server/chat-claim-token"
+import { POST } from "./route"
+
+function request(body: unknown) {
+  return new NextRequest("https://evil.example/api/booking/history/claim", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  })
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.stubEnv("AUTH_SECRET", "secret")
+  vi.stubEnv("AUTH_URL", "https://norikane.studio")
+  mocks.auth.mockResolvedValue({ user: { id: "line_user" } })
+  mocks.hasClaimableChatBookings.mockResolvedValue(true)
+  mocks.limitByIp.mockResolvedValue({ limited: false })
+  mocks.rateLimited.mockResolvedValue({ limited: false })
+})
+
+describe("POST /api/booking/history/claim", () => {
+  it("mails a link on the site's own address for this account and address", async () => {
+    const response = await POST(request({ email: " Client@Example.com " }))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    expect(mocks.rateLimited).toHaveBeenCalledWith("chatClaimEmail", "id:client@example.com")
+    const { to, link } = mocks.sendChatBookingClaimEmail.mock.calls[0]![0] as { to: string; link: string }
+    expect(to).toBe("client@example.com")
+    expect(link.startsWith("https://norikane.studio/api/booking/history/claim/")).toBe(true)
+    expect(readChatClaimToken(link.split("/").pop()!)).toEqual({ userId: "line_user", email: "client@example.com" })
+  })
+
+  it("answers the same way and sends nothing when the address has no waiting chat bookings", async () => {
+    mocks.hasClaimableChatBookings.mockResolvedValue(false)
+    const response = await POST(request({ email: "nobody@example.com" }))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    expect(mocks.sendChatBookingClaimEmail).not.toHaveBeenCalled()
+  })
+
+  it("needs a signed-in account and a valid address", async () => {
+    mocks.auth.mockResolvedValueOnce(null)
+    expect((await POST(request({ email: "client@example.com" }))).status).toBe(401)
+    expect((await POST(request({ email: "not an address" }))).status).toBe(400)
+    expect(mocks.sendChatBookingClaimEmail).not.toHaveBeenCalled()
+  })
+
+  it("stops at the rate limits", async () => {
+    const limited = new Response(null, { status: 429 })
+    mocks.rateLimited.mockResolvedValue({ limited: true, response: limited })
+    expect((await POST(request({ email: "client@example.com" }))).status).toBe(429)
+    expect(mocks.sendChatBookingClaimEmail).not.toHaveBeenCalled()
+  })
+})

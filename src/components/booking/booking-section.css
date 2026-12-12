@@ -851,6 +851,76 @@ button.booking-form__slot-pill:focus-visible {
   opacity: 0.5;
 }
 
+/* Result of opening a claim email's link, above the list. */
+.booking-history__claim-result {
+  margin: 24px 0 0;
+  color: var(--text-primary);
+  font-size: 0.9375rem;
+  line-height: 1.7;
+}
+
+/* "Chat bookings missing?" below the list: folded until asked for. */
+.booking-history__claim {
+  margin-top: 28px;
+  border-top: 1px solid var(--hp-color-rule);
+  padding-top: 16px;
+}
+
+.booking-history__claim summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.booking-history__claim-form {
+  display: grid;
+  max-width: 560px;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.booking-history__claim-text {
+  margin: 12px 0 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.7;
+}
+
+.booking-history__claim-form .booking-history__claim-text {
+  margin: 0;
+}
+
+.booking-history__claim-label {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.booking-history__claim-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.booking-history__claim-input {
+  min-height: 44px;
+  min-width: 0;
+  flex: 1 1 240px;
+  padding: 0 14px;
+}
+
+.booking-history__claim-button {
+  min-height: 44px;
+  flex: none;
+  padding: 0 18px;
+  font-weight: 700;
+}
+
+.booking-history__claim-button:disabled {
+  opacity: 0.5;
+}
+
 /* Work-day request or meeting-only booking, chosen above the calendar. */
 .booking-kind-switch {
   display: grid;
