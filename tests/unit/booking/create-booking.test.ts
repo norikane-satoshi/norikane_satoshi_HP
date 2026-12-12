@@ -30,12 +30,14 @@ async function loadCreateBooking() {
   vi.stubEnv("GOOGLE_CALENDAR_BUSY_SOURCE_ID", "calendar_1")
 
   const createCalendarEvent = vi.fn().mockResolvedValue({ id: "gcal_1" })
+  const getCalendarFreeBusyForUser = vi.fn().mockResolvedValue({ status: 200, bookings: [], busy: [] })
   const invalidateCalendarFreeBusyCacheForUser = vi.fn()
   const sendBookingConfirmedEmail = vi.fn().mockResolvedValue({ skipped: true })
   const findMeetingDays = vi.fn().mockResolvedValue([])
   const calendarEventRows: Array<Record<string, unknown>> = []
   const prisma = {
     $transaction: vi.fn((callback) => callback(prisma)),
+    account: { findFirst: vi.fn().mockResolvedValue(null) },
     customer: {
       upsert: vi.fn().mockResolvedValue({ id: "customer_1" }),
     },
@@ -102,6 +104,7 @@ async function loadCreateBooking() {
     }),
   }))
   vi.doMock("@/lib/booking/server/calendar-free-busy/free-busy", () => ({
+    getCalendarFreeBusyForUser,
     invalidateCalendarFreeBusyCacheForUser,
   }))
   vi.doMock("@/lib/booking/server/email", () => ({ sendBookingConfirmedEmail }))
@@ -112,6 +115,7 @@ async function loadCreateBooking() {
     createBookingFromApiInput: createBookingModule.createBookingFromApiInput,
     prisma,
     createCalendarEvent,
+    getCalendarFreeBusyForUser,
     invalidateCalendarFreeBusyCacheForUser,
     sendBookingConfirmedEmail,
     findMeetingDays,
@@ -130,6 +134,37 @@ describe("createBookingFromApiInput", () => {
 
   beforeEach(async () => {
     service = await loadCreateBooking()
+  })
+
+  it.each(["web", "line_liff", "chatbot"] as const)("blocks a newly locked JST day before saving via %s", async source => {
+    service.getCalendarFreeBusyForUser.mockResolvedValue({
+      status: 200, bookings: [], busy: [{ start: "2026-06-09T14:00:00Z", end: "2026-06-09T15:01:00Z" }],
+    })
+    const input = bookingInput(source === "chatbot"
+      ? { selectedSlots: [{ start: "2026-06-09T15:00:00Z", end: "2026-06-10T15:00:00Z" }] }
+      : { entryPoint: source, requestedDates: ["2026-06-08", "2026-06-10"] })
+    const result = await service.createBookingFromApiInput({ input, userId: "u", userEmail: null, originatedFrom: source })
+    expect(result).toEqual({ status: 409, body: { error: "slot_taken" } })
+    expect(service.getCalendarFreeBusyForUser).toHaveBeenCalledWith(expect.objectContaining({ useCache: false }))
+    expect(service.prisma.customer.upsert).not.toHaveBeenCalled()
+  })
+
+  it("keeps tentative and gap dates selectable, and logs failed reads without blocking", async () => {
+    const send = () => service.createBookingFromApiInput({
+      input: bookingInput({ requestedDates: ["2026-06-08", "2026-06-10"] }), userId: "u", userEmail: null,
+    })
+    service.getCalendarFreeBusyForUser.mockResolvedValueOnce({
+      status: 200, bookings: [], busy: [{ start: "2026-06-09", end: "2026-06-10" }], tentativeDateKeys: ["2026-06-10"],
+    })
+    expect((await send()).status).toBe(200)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      service.getCalendarFreeBusyForUser.mockRejectedValueOnce(new Error("offline"))
+      expect((await send()).status).toBe(200)
+      expect(warn).toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it.each([[], ["2026-10-13"]])("keeps desired and unavailable dates before the canonical details in persisted sync notes (%j)", async (...requestedDates) => {

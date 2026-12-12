@@ -50,6 +50,7 @@ import {
   clearCalendarFreeBusyCachesForTest,
   getCalendarFreeBusyForUser,
   invalidateCalendarFreeBusyCacheForUser,
+  invalidateCalendarFreeBusyCache,
 } from "@/lib/booking/server/calendar-free-busy/free-busy"
 
 function request(teamId?: string, refresh?: string, includeTentative = false) {
@@ -138,7 +139,7 @@ describe("GET /api/calendar/free-busy", () => {
       "access_token",
     )
     expect(response.headers.get("vary")).toContain("Cookie")
-    expect(response.headers.get("cache-control")).toBe("private, max-age=15, stale-while-revalidate=60")
+    expect(response.headers.get("cache-control")).toBe("private, no-store")
   })
 
   it("includes normalized tentative date keys only when requested", async () => {
@@ -276,6 +277,7 @@ describe("GET /api/calendar/free-busy", () => {
     expect(second.status).toBe(200)
     expect(mocks.prisma.bookingTimeSlot.findMany).toHaveBeenCalledTimes(2)
     expect(mocks.listBusyEventsWithBuffer).toHaveBeenCalledTimes(2)
+    expect(mocks.getNotionWorkScheduleBusyIntervals).toHaveBeenLastCalledWith(expect.objectContaining({ useCache: false }))
     expect(second.headers.get("server-timing")).toContain('cache;desc="bypass"')
   })
 
@@ -515,6 +517,7 @@ describe("GET /api/calendar/free-busy", () => {
     })
 
     expect(mocks.getNotionWorkScheduleBusyIntervals).toHaveBeenCalledWith({
+      useCache: false,
       from: "2026-06-01T00:00:00.000Z",
       to: "2026-06-30T00:00:00.000Z",
     })
@@ -529,6 +532,17 @@ describe("GET /api/calendar/free-busy", () => {
         }),
       ]),
     )
+  })
+
+  it("refetches both personal and team views after a history edit", async () => {
+    mockCalendar()
+    mocks.listTeamMemberUserIds.mockResolvedValue(["user_1", "user_2"])
+    await GET(request())
+    await GET(request("team_1"))
+    invalidateCalendarFreeBusyCache()
+    await GET(request())
+    await GET(request("team_1"))
+    expect(mocks.prisma.bookingTimeSlot.findMany).toHaveBeenCalledTimes(4)
   })
 
   it("invalidates only the matching team-scoped cache entries", async () => {

@@ -13,8 +13,6 @@ import { CALENDAR_TOKEN_USER_ID } from "@/lib/google-calendar/server"
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-const FREE_BUSY_CACHE_CONTROL = "private, max-age=15, stale-while-revalidate=60"
-
 function isValidDateTime(value: string): boolean {
   return !Number.isNaN(Date.parse(value))
 }
@@ -28,10 +26,9 @@ function freeBusyResponse(
   },
   status = 200,
   serverTiming?: string,
-  teamId?: string | null,
 ) {
   const response = NextResponse.json(body, { status })
-  response.headers.set("Cache-Control", teamId ? "private, no-store" : FREE_BUSY_CACHE_CONTROL)
+  response.headers.set("Cache-Control", "private, no-store")
   response.headers.append("Vary", "Cookie")
   if (serverTiming) response.headers.set("Server-Timing", serverTiming)
   return response
@@ -100,7 +97,6 @@ export async function GET(request: NextRequest) {
       },
       result.status,
       serverTiming,
-      teamId,
     )
   } catch (error) {
     const known = calendarErrorStatus(error)

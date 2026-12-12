@@ -29,7 +29,9 @@ import {
   type CalendarEventWriteInput,
 } from "@/lib/google-calendar/server"
 import { sendLineBookingReceipt } from "@/lib/line/messaging"
-import { formatMeetingSlot, isOfferedMeetingSlot } from "@/lib/booking/domain/meeting"
+import { hasLockedDate } from "./requested-date-conflict"
+import { dateKeysForSlot } from "@/lib/booking/domain/public-availability"
+import { formatMeetingSlot, isJstAllDayInterval, isOfferedMeetingSlot } from "@/lib/booking/domain/meeting"
 import { settleBooking } from "@/lib/booking/server/settle-booking"
 import { findMeetingDays } from "@/lib/booking/server/meeting-slots"
 import { prisma } from "@/lib/prisma"
@@ -306,6 +308,12 @@ export async function createBookingFromApiInput({
   // After the replay check: a retried meeting must get its own booking back, not "taken" by itself.
   if (input.meetingMethod && !isOfferedMeetingSlot(await findMeetingDays(), primarySlot)) {
     return { body: { error: "meeting_slot_unavailable" }, status: 409 }
+  }
+
+  const workDates = requestedDateSelection?.dates
+    ?? slots.filter(slot => isJstAllDayInterval(slot.start, slot.end)).flatMap(dateKeysForSlot)
+  if (await hasLockedDate(workDates, userId, teamId)) {
+    return { body: { error: "slot_taken" }, status: 409 }
   }
 
   const customer = await prisma.customer.upsert({

@@ -1,3 +1,5 @@
+import { hasLockedDate } from "./requested-date-conflict"
+import { invalidateCalendarFreeBusyCache } from "./calendar-free-busy/free-busy"
 import { z } from "zod"
 
 import { formatBookingSlot, formatRequestedBookingDates } from "@/lib/booking/domain/booking-display"
@@ -427,6 +429,7 @@ export async function changeCustomerBooking(input: {
   } else {
     const dates = normalizeBookingDateKeys(requestedDates ?? [])
     if (dates.length === 0 || dates[0] <= jstDateKey(now)) return { status: 400, body: { error: "invalid_request" } }
+    if (await hasLockedDate(dates, group.customer.userId)) return { status: 409, body: { error: "slot_taken" } }
     after = { kind: "dates", dates }
   }
 
@@ -492,6 +495,7 @@ export async function changeCustomerBooking(input: {
     },
   })
   if (replacement.conflict) return { status: 409, body: { error: "booking_not_changeable" } }
+  invalidateCalendarFreeBusyCache()
   // The owner is told about the customer's own changes, not about the changes he makes himself.
   if (group.customer.userId === input.userId) {
     await notifyOwnerOfCustomerChange({ group: { ...group, projectTitle: details.projectTitle }, action: "変更", before, after, description })
@@ -523,6 +527,7 @@ export async function cancelCustomerBooking(input: {
     expectedUpdatedAt: group.updatedAt,
   })
   if (cancellation.conflict) return { status: 409, body: { error: "booking_not_changeable" } }
+  invalidateCalendarFreeBusyCache()
   if (group.customer.userId === input.userId) {
     const description = createDescription(calendarInput(group, currentDetails(group), view.schedule))
     await notifyOwnerOfCustomerChange({ group, action: "キャンセル", before: view.schedule, after: view.schedule, description })

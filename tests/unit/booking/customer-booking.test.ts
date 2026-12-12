@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
+  freeBusy: vi.fn(),
+  invalidate: vi.fn(),
   findUnique: vi.fn(),
   findMany: vi.fn(),
   groupUpdate: vi.fn(),
@@ -15,6 +17,10 @@ const mocks = vi.hoisted(() => ({
   notify: vi.fn(),
 }))
 
+vi.mock("@/lib/booking/server/calendar-free-busy/free-busy", () => ({
+  getCalendarFreeBusyForUser: mocks.freeBusy,
+  invalidateCalendarFreeBusyCache: mocks.invalidate,
+}))
 vi.mock("@/lib/prisma", () => {
   const prisma = {
     bookingGroup: { findUnique: mocks.findUnique, findMany: mocks.findMany, update: mocks.groupUpdate },
@@ -109,6 +115,7 @@ const details = { projectTitle: "MV 本編", contactName: "山田", companyName:
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubEnv("GOOGLE_CALENDAR_BUSY_SOURCE_ID", "calendar_1")
+  mocks.freeBusy.mockResolvedValue({ status: 200, bookings: [], busy: [] })
   mocks.getCalendarEvent.mockResolvedValue({ id: "group1", privateProperties: {}, notionTaskType: "仮押さえ" })
   mocks.replace.mockImplementation(async ({ updateDetails }) => {
     await updateDetails?.({
@@ -316,4 +323,25 @@ it("does not change details or notify twice when another operation wins", async 
   expect((await cancelCustomerBooking(request)).status).toBe(409)
   expect(mocks.groupUpdate).not.toHaveBeenCalled()
   expect(mocks.notify).not.toHaveBeenCalled()
+})
+
+it("refuses a date locked since the customer opened history", async () => {
+  mocks.findUnique.mockResolvedValue(group())
+  mocks.freeBusy.mockResolvedValue({ status: 200, busy: [], bookings: [{ start: "2099-06-11", end: "2099-06-12" }] })
+  expect(await changeCustomerBooking({
+    bookingGroupId: "group_1", userId: "user_1", isAdmin: false, now: NOW,
+    change: { details, requestedDates: ["2099-06-11"] },
+  })).toEqual({ status: 409, body: { error: "slot_taken" } })
+  expect(mocks.replace).not.toHaveBeenCalled()
+})
+
+it.each([true, false])("invalidates shared availability after history changes and cancellations (complete=%s)", async complete => {
+  mocks.findUnique.mockResolvedValue(group())
+  const request = { bookingGroupId: "group_1", userId: "user_1", isAdmin: false, now: NOW }
+  mocks.replace.mockResolvedValueOnce({ complete })
+  mocks.cancel.mockResolvedValueOnce({ complete })
+  await changeCustomerBooking({ ...request, change: { details, requestedDates: ["2099-06-11"] } })
+  expect(mocks.invalidate).toHaveBeenCalledTimes(1)
+  await cancelCustomerBooking(request)
+  expect(mocks.invalidate).toHaveBeenCalledTimes(2)
 })

@@ -6,6 +6,7 @@ import { isChatbotDiagnosticRequest } from "@/lib/chatbot/server/diagnostic-requ
 import { enforceBodyLimit } from "@/lib/api/server/body-limit"
 import { isAdmin } from "@/lib/auth/server/is-admin"
 import { cancelBookingGroupCalendarEvents } from "@/lib/booking/server/calendar-event-lifecycle"
+import { invalidateCalendarFreeBusyCache } from "@/lib/booking/server/calendar-free-busy/free-busy"
 import { getCachedCalendarAccessToken } from "@/lib/booking/server/calendar-free-busy/google-token-cache"
 import {
   cancelCustomerBooking,
@@ -54,6 +55,7 @@ export async function DELETE(
   const { token } = await getCachedCalendarAccessToken(CALENDAR_TOKEN_USER_ID)
   const cancellation = await cancelBookingGroupCalendarEvents({ bookingGroupId: id, calendarId, accessToken: token })
   if (cancellation.conflict) return NextResponse.json({ error: "booking_not_changeable" }, { status: 409 })
+  invalidateCalendarFreeBusyCache()
   if (!cancellation.complete) {
     return respond({ status: 202, body: { status: "pending_reconcile", bookingGroupId: id } })
   }

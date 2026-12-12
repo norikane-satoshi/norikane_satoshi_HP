@@ -43,9 +43,16 @@ type FreeBusyCacheEntry = {
   staleUntil: number
 }
 
-const freeBusyCache = new Map<string, FreeBusyCacheEntry>()
-const freeBusyInflight = new Map<string, Promise<CalendarFreeBusyResult>>()
-let freeBusyCacheRevision = 0
+// Next bundles the history and calendar routes separately within one server process.
+const shared = globalThis as typeof globalThis & {
+  bookingAvailability?: {
+    cache: Map<string, FreeBusyCacheEntry>
+    inflight: Map<string, Promise<CalendarFreeBusyResult>>
+    revision: number
+  }
+}
+const availability = shared.bookingAvailability ??= { cache: new Map(), inflight: new Map(), revision: 0 }
+const { cache: freeBusyCache, inflight: freeBusyInflight } = availability
 const SURFACED_CALENDAR_CODES = new Set([
   "calendar_token_revoked",
   "calendar_token_not_connected",
@@ -113,7 +120,7 @@ export async function getCalendarFreeBusyForUser(input: {
   }
   if (cached && cached.staleUntil > now) {
     if (!freeBusyInflight.has(key)) {
-      const refresh = loadCalendarFreeBusyForUser(authorized, key, true, freeBusyCacheRevision).finally(() => {
+      const refresh = loadCalendarFreeBusyForUser(authorized, key, true, availability.revision).finally(() => {
         freeBusyInflight.delete(key)
       })
       freeBusyInflight.set(key, refresh)
@@ -132,14 +139,14 @@ export async function getCalendarFreeBusyForUser(input: {
   if (useCache) {
     const inflight = freeBusyInflight.get(key)
     if (inflight) return inflight
-    const refresh = loadCalendarFreeBusyForUser(authorized, key, false, freeBusyCacheRevision).finally(() => {
+    const refresh = loadCalendarFreeBusyForUser(authorized, key, false, availability.revision).finally(() => {
       freeBusyInflight.delete(key)
     })
     freeBusyInflight.set(key, refresh)
     return refresh
   }
 
-  return loadCalendarFreeBusyForUser(authorized, key, false, freeBusyCacheRevision)
+  return loadCalendarFreeBusyForUser(authorized, key, false, availability.revision)
 }
 
 async function loadCalendarFreeBusyForUser(input: {
@@ -208,7 +215,7 @@ async function loadCalendarFreeBusyForUser(input: {
     const gcalStarted = performance.now()
     const [calendarBusy, notionWorkBusy] = await Promise.all([
       listBusyEventsWithBuffer(calendarId, timeMin, timeMax, accessToken),
-      getNotionWorkScheduleBusyIntervals({ from: timeMin, to: timeMax }),
+      getNotionWorkScheduleBusyIntervals({ from: timeMin, to: timeMax, ...(!useCache && { useCache: false }) }),
     ])
     busy = [
       ...calendarBusy,
@@ -254,7 +261,7 @@ async function loadCalendarFreeBusyForUser(input: {
     bookings,
   }
 
-  if (useCache && cacheRevision === freeBusyCacheRevision) {
+  if (useCache && cacheRevision === availability.revision) {
     const refreshedAt = nowMs()
     freeBusyCache.set(key, {
       value,
@@ -282,7 +289,7 @@ export function calendarErrorStatus(error: unknown): { code: string; status: num
 }
 
 export function invalidateCalendarFreeBusyCacheForUser(userId: string, teamId?: string | null): void {
-  freeBusyCacheRevision += 1
+  availability.revision += 1
   const prefix = `${userId}:${teamId ?? "self"}:`
   for (const key of freeBusyCache.keys()) {
     const matchesUser = teamId === undefined ? key.startsWith(`${userId}:`) : key.startsWith(prefix)
@@ -300,9 +307,14 @@ export function invalidateCalendarFreeBusyCacheForUser(userId: string, teamId?: 
   }
 }
 
-export function clearCalendarFreeBusyCachesForTest(): void {
-  if (process.env.NODE_ENV !== "test") return
+export function invalidateCalendarFreeBusyCache(): void {
+  availability.revision += 1
   freeBusyCache.clear()
   freeBusyInflight.clear()
+}
+
+export function clearCalendarFreeBusyCachesForTest(): void {
+  if (process.env.NODE_ENV !== "test") return
+  invalidateCalendarFreeBusyCache()
   clearCalendarAccessTokenCacheForTest()
 }

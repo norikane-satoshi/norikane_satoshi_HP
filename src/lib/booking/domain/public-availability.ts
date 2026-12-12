@@ -83,7 +83,7 @@ function normalizeMonth(month: string | null | undefined, now: Date): string {
   return jstDateKey(now).slice(0, 7)
 }
 
-function dateKeysForSlot(slot: PublicAvailabilityBusySlot): string[] {
+export function dateKeysForSlot(slot: PublicAvailabilityBusySlot): string[] {
   const instant = (value: string) => Date.parse(DATE_PATTERN.test(value) ? `${value}T00:00:00+09:00` : value)
   const start = instant(slot.start)
   const end = instant(slot.end)
