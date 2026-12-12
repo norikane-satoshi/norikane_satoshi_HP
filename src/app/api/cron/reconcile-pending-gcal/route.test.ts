@@ -33,6 +33,8 @@ vi.mock("@/lib/booking/server/calendar-free-busy/google-token-cache", () => ({
 }))
 vi.mock("@/lib/google-calendar/server", () => ({
   CALENDAR_TOKEN_USER_ID: "satoshi-calendar-owner",
+  HP_BOOKING_CANCEL_ACK_KEY: "hp_booking_cancel_acknowledged",
+  HP_BOOKING_CANCEL_REQUESTED_KEY: "hp_booking_cancel_requested",
   getCalendarEvent: mocks.getCalendarEvent,
 }))
 vi.mock("@/lib/booking/server/calendar-event-lifecycle", async (importOriginal) => {
@@ -73,7 +75,7 @@ describe("GET /api/cron/reconcile-pending-gcal", () => {
       complete: true,
       deleteResults: [],
     })
-    mocks.prisma.$transaction.mockImplementation(async (input) => Promise.all(input))
+    mocks.prisma.$transaction.mockImplementation(async (input) => typeof input === "function" ? input(mocks.prisma) : Promise.all(input))
     mocks.prisma.adminActionLog.create.mockResolvedValue({})
     mocks.cleanupExpiredChatbotConversations.mockResolvedValue({
       cutoffIso: "2026-04-26T00:00:00.000Z",

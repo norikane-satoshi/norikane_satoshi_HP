@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   cleanupExpiredChatbotConversations: vi.fn(),
   getCachedCalendarAccessToken: vi.fn(),
   getCalendarEvent: vi.fn(),
+  deleteCalendarEventWithAccessToken: vi.fn(),
   prisma: {
     bookingGroup: {
       findMany: vi.fn(),
@@ -34,7 +35,10 @@ vi.mock("@/lib/booking/server/calendar-free-busy/google-token-cache", () => ({
 }))
 vi.mock("@/lib/google-calendar/server", () => ({
   CALENDAR_TOKEN_USER_ID: "satoshi-calendar-owner",
+  HP_BOOKING_CANCEL_ACK_KEY: "hp_booking_cancel_acknowledged",
+  HP_BOOKING_CANCEL_REQUESTED_KEY: "hp_booking_cancel_requested",
   getCalendarEvent: mocks.getCalendarEvent,
+  deleteCalendarEventWithAccessToken: mocks.deleteCalendarEventWithAccessToken,
 }))
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }))
 vi.mock("@/lib/booking/server/external-write-policy", () => ({
@@ -97,7 +101,45 @@ describe("GET /api/cron/reconcile-pending-gcal", () => {
     mocks.prisma.bookingTimeSlot.update.mockResolvedValue({})
     mocks.prisma.bookingTimeSlot.updateMany.mockResolvedValue({ count: 1 })
     mocks.prisma.adminActionLog.create.mockResolvedValue({ id: "log_1" })
-    mocks.prisma.$transaction.mockImplementation((operations) => Promise.all(operations))
+    mocks.prisma.$transaction.mockImplementation((operations) => typeof operations === "function" ? operations(mocks.prisma) : Promise.all(operations))
+  })
+
+  it("finishes a legacy cancellation when the calendar entry has already disappeared", async () => {
+    mocks.prisma.bookingGroup.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      group({ status: "PENDING_GCAL_DELETE", gcalEventId: "old" }),
+    ])
+    mocks.getCalendarEvent.mockResolvedValue(null)
+    const GET = await loadGet()
+    const response = await GET(request())
+    expect(await response.json()).toMatchObject({ reconciledCount: 1, rollbackCount: 0 })
+    expect(mocks.prisma.bookingGroup.update).toHaveBeenCalledWith({
+      where: { id: "clwxyz123abc" },
+      data: { status: "CANCELLED", gcalEventId: null, pendingExpiresAt: null },
+    })
+    expect(mocks.prisma.bookingTimeSlot.updateMany).toHaveBeenCalledWith({
+      where: { bookingGroupId: "clwxyz123abc" }, data: { status: "CANCELLED" },
+    })
+  })
+
+  it("does not resurrect a legacy cancellation while the calendar is awaiting acknowledgement", async () => {
+    const pending = group({ status: "PENDING_GCAL_DELETE", gcalEventId: "old" })
+    mocks.prisma.bookingGroup.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([pending])
+    mocks.getCalendarEvent.mockResolvedValue({ id: "old", transparency: "transparent", privateProperties: { hp_booking_cancel_requested: "1" } })
+    const GET = await loadGet()
+    const response = await GET(request())
+    expect(await response.json()).toMatchObject({ reconciledCount: 0, eventPendingCount: 1 })
+    expect(mocks.prisma.bookingGroup.update).not.toHaveBeenCalled()
+  })
+
+  it("does not delete an unmarked event found only by a generated fallback id", async () => {
+    mocks.prisma.bookingGroup.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      group({ status: "PENDING_GCAL_DELETE" }),
+    ])
+    mocks.getCalendarEvent.mockResolvedValue({ id: "unmarked", privateProperties: { hp_booking_cancel_acknowledged: "1" } })
+    const GET = await loadGet()
+    const response = await GET(request())
+    expect(mocks.deleteCalendarEventWithAccessToken).not.toHaveBeenCalled()
+    expect(await response.json()).toMatchObject({ reconciledCount: 0, eventPendingCount: 1 })
   })
 
   it("repairs PENDING_GCAL to CONFIRMED when the Google Calendar event exists", async () => {

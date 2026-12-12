@@ -47,7 +47,6 @@ import {
   cancelBookingGroupCalendarEvents,
   continueBookingGroupCalendarReplacement,
   replaceBookingGroupCalendarEventIntents,
-  requestedDateRanges,
   syncCalendarEventIntent,
 } from "../calendar-event-lifecycle"
 
@@ -97,20 +96,6 @@ beforeEach(() => {
 })
 
 describe("booking calendar event lifecycle", () => {
-  it("normalizes arbitrary dates into consecutive exclusive-end ranges", () => {
-    expect(requestedDateRanges([
-      "2026-11-06",
-      "2026-11-01",
-      "2026-11-04",
-      "2026-11-03",
-      "2026-11-05",
-      "2026-11-03",
-    ])).toEqual([
-      { start: "2026-11-01", end: "2026-11-02" },
-      { start: "2026-11-03", end: "2026-11-07" },
-    ])
-  })
-
   it("builds one all-day event with a stable id per requested date", () => {
     const intents = buildRequestedDateCalendarEventIntents({
       bookingGroupId: "group_1",

@@ -30,6 +30,7 @@ import {
 } from "@/lib/google-calendar/server"
 import { sendLineBookingReceipt } from "@/lib/line/messaging"
 import { formatMeetingSlot, isOfferedMeetingSlot } from "@/lib/booking/domain/meeting"
+import { settleBooking } from "@/lib/booking/server/settle-booking"
 import { findMeetingDays } from "@/lib/booking/server/meeting-slots"
 import { prisma } from "@/lib/prisma"
 import { logPrivacySafeChatbotEvent } from "@/lib/chatbot/server/boundary-event-log"
@@ -399,21 +400,6 @@ export async function createBookingFromApiInput({
   const source = originatedFrom ?? input.entryPoint ?? "web"
   if (source !== "chatbot" || input.meetingMethod) await notifyOwner(input, bookingGroup.id, userEmail, source)
 
-  const confirmBooking = async (gcalEventId?: string | null) => {
-    await prisma.bookingGroup.update({
-      where: { id: bookingGroup.id },
-      data: {
-        status: "CONFIRMED",
-        gcalEventId,
-        pendingExpiresAt: null,
-      },
-    })
-    await prisma.bookingTimeSlot.updateMany({
-      where: { bookingGroupId: bookingGroup.id },
-      data: { status: "CONFIRMED" },
-    })
-  }
-
   if (!hasSelectedSlots) {
     if (!calendarId || !requestedDateSelection?.dates.length) {
       await sendCustomerReceipt(input, userEmail, bookingGroup.id, scheduleLabel, lineUserId)
@@ -497,7 +483,7 @@ export async function createBookingFromApiInput({
   }
 
   if (!calendarId) {
-    await confirmBooking(null)
+    await settleBooking(bookingGroup.id, "CONFIRMED", null)
     invalidateCalendarFreeBusyCacheForUser(userId, teamId)
     await sendCustomerReceipt(input, userEmail, bookingGroup.id, scheduleLabel, lineUserId)
     logPrivacySafeChatbotEvent({
@@ -542,7 +528,7 @@ export async function createBookingFromApiInput({
   }
 
   try {
-    await confirmBooking(gcalEventId)
+    await settleBooking(bookingGroup.id, "CONFIRMED", gcalEventId)
   } catch (error) {
     const errorCode = operationalErrorCode(error)
     logPrivacySafeChatbotEvent({

@@ -630,6 +630,26 @@ describe("POST /api/booking", () => {
     vi.unstubAllEnvs()
   })
 
+  it("does not persist a confirmed group if its slots fail to commit", async () => {
+    mockHappyPath()
+    let status = "PENDING_GCAL"
+    mocks.prisma.bookingGroup.update.mockImplementationOnce(async ({ data }) => { status = data.status })
+    mocks.prisma.bookingTimeSlot.updateMany.mockRejectedValueOnce(new Error("slot update failed"))
+    mocks.prisma.$transaction.mockImplementation(async callback => {
+      const before = status
+      try {
+        return await callback(mocks.prisma)
+      } catch (error) {
+        status = before
+        throw error
+      }
+    })
+    const response = await POST(request(validBooking()))
+    expect(response.status).toBe(202)
+    expect(status).toBe("PENDING_GCAL")
+    expect(mocks.sendBookingConfirmedEmail).not.toHaveBeenCalled()
+  })
+
   it("keeps a durable pending hold when the Google Calendar write fails", async () => {
     vi.stubEnv("NODE_ENV", "production")
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined)

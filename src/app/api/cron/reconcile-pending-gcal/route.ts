@@ -16,7 +16,9 @@ import {
   BOOKING_CALENDAR_EVENT_STATUS,
   continueBookingGroupCalendarReplacement,
   syncCalendarEventIntent,
+  syncCalendarCancellation,
 } from "@/lib/booking/server/calendar-event-lifecycle"
+import { settleBooking } from "@/lib/booking/server/settle-booking"
 import { prisma } from "@/lib/prisma"
 
 export const runtime = "nodejs"
@@ -41,35 +43,6 @@ type ChatbotCleanupSummary =
 
 function sanitizeGcalEventId(id: string): string {
   return id.toLowerCase().replace(/[^a-v0-9]/g, "")
-}
-
-async function markConfirmed(bookingGroupId: string, gcalEventId: string | null) {
-  await prisma.bookingGroup.update({
-    where: { id: bookingGroupId },
-    data: {
-      status: "CONFIRMED",
-      gcalEventId,
-      pendingExpiresAt: null,
-    },
-  })
-  await prisma.bookingTimeSlot.updateMany({
-    where: { bookingGroupId },
-    data: { status: "CONFIRMED" },
-  })
-}
-
-async function markFailed(bookingGroupId: string) {
-  await prisma.bookingGroup.update({
-    where: { id: bookingGroupId },
-    data: {
-      status: "FAILED",
-      pendingExpiresAt: null,
-    },
-  })
-  await prisma.bookingTimeSlot.updateMany({
-    where: { bookingGroupId },
-    data: { status: "FAILED" },
-  })
 }
 
 async function rollbackMove(bookingGroup: {
@@ -140,16 +113,7 @@ async function settleBookingGroupFromManagedEvents(bookingGroupId: string): Prom
   if (!group || events.length === 0) return
 
   if (events.every((event) => event.status === BOOKING_CALENDAR_EVENT_STATUS.cancelled)) {
-    await prisma.$transaction([
-      prisma.bookingTimeSlot.updateMany({
-        where: { bookingGroupId },
-        data: { status: "CANCELLED" },
-      }),
-      prisma.bookingGroup.update({
-        where: { id: bookingGroupId },
-        data: { status: "CANCELLED", gcalEventId: null, pendingExpiresAt: null },
-      }),
-    ])
+    await settleBooking(bookingGroupId, "CANCELLED", null)
     return
   }
 
@@ -157,7 +121,7 @@ async function settleBookingGroupFromManagedEvents(bookingGroupId: string): Prom
   if (!events.every((event) => event.status === BOOKING_CALENDAR_EVENT_STATUS.confirmed)) return
   const primaryEventId = events[0]?.eventId ?? null
   if (group.status === "PENDING_GCAL") {
-    await markConfirmed(bookingGroupId, primaryEventId)
+    await settleBooking(bookingGroupId, "CONFIRMED", primaryEventId)
     return
   }
   await prisma.bookingGroup.update({
@@ -269,6 +233,19 @@ export async function GET(request: NextRequest) {
 
       for (const bookingGroup of expiredGroups) {
         const eventId = bookingGroup.gcalEventId ?? sanitizeGcalEventId(bookingGroup.id)
+        if (bookingGroup.status === "PENDING_GCAL_DELETE") {
+          const complete = await syncCalendarCancellation({
+            calendarId, eventId, accessToken: token, bookingGroupId: bookingGroup.id,
+            requireGroupMarker: !bookingGroup.gcalEventId,
+          })
+          if (complete) {
+            await settleBooking(bookingGroup.id, "CANCELLED", null)
+            counters.reconciledCount += 1
+          } else {
+            counters.eventPendingCount += 1
+          }
+          continue
+        }
         const event = await getCalendarEvent({
           calendarId,
           eventId,
@@ -276,19 +253,16 @@ export async function GET(request: NextRequest) {
         })
 
         if (event) {
-          await markConfirmed(bookingGroup.id, event.id)
+          await settleBooking(bookingGroup.id, "CONFIRMED", event.id)
           counters.reconciledCount += 1
           continue
         }
 
         if (bookingGroup.status === "PENDING_GCAL") {
-          await markFailed(bookingGroup.id)
+          await settleBooking(bookingGroup.id, "FAILED")
           counters.failedCount += 1
         } else if (bookingGroup.status === "PENDING_GCAL_MOVE") {
           await rollbackMove(bookingGroup)
-          counters.rollbackCount += 1
-        } else if (bookingGroup.status === "PENDING_GCAL_DELETE") {
-          await markConfirmed(bookingGroup.id, bookingGroup.gcalEventId)
           counters.rollbackCount += 1
         }
       }

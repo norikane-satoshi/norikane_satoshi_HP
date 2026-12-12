@@ -2,7 +2,7 @@ import type { BookingCalendarEvent, Prisma } from "@prisma/client"
 
 import { calendarBookingSummary } from "@/lib/booking/domain/calendar-summary"
 import { normalizeBookingDateKeys } from "@/lib/booking/domain/form-schema"
-import { isMeetingTitle } from "@/lib/booking/domain/meeting"
+import { addDateKeyDays, isMeetingTitle } from "@/lib/booking/domain/meeting"
 import {
   createCalendarEvent,
   deleteCalendarEventWithAccessToken,
@@ -39,7 +39,6 @@ export type BookingCalendarEventIntent = {
   transparency?: "opaque" | "transparent"
 }
 
-type RequestedDateRange = { start: string; end: string }
 /** What the calendar entry carries from its booking, besides the entry itself. */
 type CalendarGroupFields = { customerName?: string; customerCompany?: string; notionContext?: NotionContext }
 
@@ -51,32 +50,6 @@ const ON_SITE_MEMO_LINE = /^\s*作業場所[^:：\n]*[:：]\s*先方/mu
 export function bookingNotionContext(summary: string, memo: string | null | undefined): NotionContext {
   if (isMeetingTitle(summary)) return "ホーム"
   return ON_SITE_MEMO_LINE.test(memo ?? "") ? "外出" : "オフィス"
-}
-
-function nextDateKey(dateKey: string): string {
-  const [year, month, day] = dateKey.split("-").map(Number)
-  const date = new Date(Date.UTC(year, month - 1, day))
-  date.setUTCDate(date.getUTCDate() + 1)
-  return date.toISOString().slice(0, 10)
-}
-
-export function requestedDateRanges(dates: string[]): RequestedDateRange[] {
-  const normalizedDates = normalizeBookingDateKeys(dates)
-  if (normalizedDates.length === 0) return []
-  const ranges: RequestedDateRange[] = []
-  let start = normalizedDates[0]
-  let last = start
-  for (const date of normalizedDates.slice(1)) {
-    if (date === nextDateKey(last)) {
-      last = date
-      continue
-    }
-    ranges.push({ start, end: nextDateKey(last) })
-    start = date
-    last = date
-  }
-  ranges.push({ start, end: nextDateKey(last) })
-  return ranges
 }
 
 export function buildRequestedDateCalendarEventIntents(input: {
@@ -96,7 +69,7 @@ export function buildRequestedDateCalendarEventIntents(input: {
     return {
       eventId: index === 0 ? baseEventId : `${baseEventId}${date.replaceAll("-", "")}`,
       startValue: date,
-      endValue: nextDateKey(date),
+      endValue: addDateKeyDays(date, 1),
       dateOnly: true,
       summary: label ? `${input.summary}（${label}）` : input.summary,
       description: input.description,
@@ -128,7 +101,7 @@ function errorCode(error: unknown): string {
 
 function assertCalendarEventOwnership(
   existing: Pick<CalendarEventSnapshot, "bookingGroupId" | "privateProperties">,
-  event: BookingCalendarEvent,
+  event: Pick<BookingCalendarEvent, "bookingGroupId">,
 ): void {
   const groupId = existing.bookingGroupId ?? existing.privateProperties?.booking_group_id
   if (groupId && groupId !== event.bookingGroupId) {
@@ -257,6 +230,28 @@ async function markFailure(eventId: string, error: unknown): Promise<void> {
   })
 }
 
+export async function syncCalendarCancellation(input: {
+  calendarId: string
+  accessToken: string
+  eventId: string
+  bookingGroupId: string
+  requireGroupMarker?: boolean
+}): Promise<boolean> {
+  const existing = await getCalendarEvent(input)
+  if (!existing) return true
+  if (input.requireGroupMarker && !(existing.bookingGroupId ?? existing.privateProperties.booking_group_id)) return false
+  assertCalendarEventOwnership(existing, input)
+  if (existing.privateProperties[HP_BOOKING_CANCEL_ACK_KEY] === "1") {
+    const { calendarId, accessToken, eventId } = input
+    await deleteCalendarEventWithAccessToken({ calendarId, accessToken, eventId })
+    return true
+  }
+  if (existing.privateProperties[HP_BOOKING_CANCEL_REQUESTED_KEY] !== "1" || existing.transparency !== "transparent") {
+    await requestCalendarEventCancellation(input)
+  }
+  return false
+}
+
 export async function syncCalendarEventIntent(input: {
   event: BookingCalendarEvent
   calendarId: string
@@ -273,25 +268,15 @@ export async function syncCalendarEventIntent(input: {
   await markAttempt(event.eventId)
   try {
     if (status === BOOKING_CALENDAR_EVENT_STATUS.pendingDelete) {
-      const existing = await getCalendarEvent({ calendarId, eventId: event.eventId, accessToken })
-      if (existing) {
-        assertCalendarEventOwnership(existing, event)
-        if (existing.privateProperties[HP_BOOKING_CANCEL_ACK_KEY] !== "1") {
-          if (existing.privateProperties[HP_BOOKING_CANCEL_REQUESTED_KEY] !== "1" || existing.transparency !== "transparent") {
-            await requestCalendarEventCancellation({
-              calendarId,
-              eventId: event.eventId,
-              bookingGroupId: event.bookingGroupId,
-              accessToken,
-            })
-          }
-          await prisma.bookingCalendarEvent.update({
-            where: { eventId: event.eventId },
-            data: { lastVerifiedAt: new Date(), lastErrorCode: null },
-          })
-          return { eventId: event.eventId, action: "delete_requested", ok: false }
-        }
-        await deleteCalendarEventWithAccessToken({ calendarId, eventId: event.eventId, accessToken })
+      const complete = await syncCalendarCancellation({
+        calendarId, accessToken, bookingGroupId: event.bookingGroupId, eventId: event.eventId,
+      })
+      if (!complete) {
+        await prisma.bookingCalendarEvent.update({
+          where: { eventId: event.eventId },
+          data: { lastVerifiedAt: new Date(), lastErrorCode: null },
+        })
+        return { eventId: event.eventId, action: "delete_requested", ok: false }
       }
       await prisma.bookingCalendarEvent.update({
         where: { eventId: event.eventId },
