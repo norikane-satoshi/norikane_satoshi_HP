@@ -14,7 +14,7 @@ export const MEETING_LOOKAHEAD_DAYS = 30
  * Free meeting slots from tomorrow (JST) for the next MEETING_LOOKAHEAD_DAYS days.
  * excludeEventIds leaves out the meeting being changed, so its own time is still offered.
  */
-export async function findMeetingDays(now = new Date(), excludeEventIds: ReadonlySet<string> = new Set()): Promise<MeetingDay[]> {
+export async function findMeetingDays(now = new Date(), excludeEventIds: ReadonlySet<string> = new Set(), useCache = false): Promise<MeetingDay[]> {
   const calendarId = process.env.GOOGLE_CALENDAR_BUSY_SOURCE_ID
   if (!calendarId) throw new Error("GOOGLE_CALENDAR_BUSY_SOURCE_ID is not set")
 
@@ -26,7 +26,7 @@ export async function findMeetingDays(now = new Date(), excludeEventIds: Readonl
   const { token } = await getCachedCalendarAccessToken(CALENDAR_TOKEN_USER_ID)
   const [calendar, notion] = await Promise.all([
     listMeetingCalendarBlocks(calendarId, timeMin, timeMax, token, excludeEventIds),
-    getNotionMeetingBlocks({ from: timeMin, to: timeMax }),
+    getNotionMeetingBlocks({ from: timeMin, to: timeMax, useCache }),
   ])
 
   return buildMeetingDays({

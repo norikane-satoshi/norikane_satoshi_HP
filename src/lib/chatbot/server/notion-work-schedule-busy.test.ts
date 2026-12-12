@@ -159,12 +159,73 @@ describe("notion work schedule busy reader", () => {
     })
   })
 
+  it("shares concurrent and sequential windows without leaking out-of-range rows or failed reads", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-07-01T00:00Z"))
+    try {
+      const range = { from: "2026-07-01", to: "2026-08-01" }
+      mocks.query.mockRejectedValueOnce(new Error("offline"))
+      await expect(getNotionMeetingBlocks(range)).rejects.toThrow("offline")
+      const [busy, holds] = await Promise.all([
+        getNotionWorkScheduleBusyIntervals({ ...range, to: "2026-07-16" }),
+        getNotionWorkTentativeDateKeys({ ...range, from: "2026-07-17" }),
+      ])
+      expect(busy.map(row => row.start)).toEqual(["2026-07-15T01:00:00.000Z"])
+      expect(holds).toEqual(["2026-07-17"])
+      expect((await getNotionMeetingBlocks(range)).busy).toHaveLength(2)
+      expect(mocks.query).toHaveBeenCalledTimes(2)
+      mocks.query.mockResolvedValue({ results: [] })
+      expect(await getNotionWorkScheduleBusyIntervals({ ...range, useCache: false })).toEqual([])
+      expect(await getNotionWorkTentativeDateKeys(range)).toEqual([])
+      expect(mocks.query).toHaveBeenCalledTimes(3)
+    } finally {
+      now.mockRestore()
+    }
+  })
+
+  it("matches a cold read after a historical extension, deletion and new long booking", async () => {
+    const now = Date.parse("2026-07-01T00:00Z")
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now)
+    const range = { from: "2026-07-01T00:00+09:00", to: "2026-08-01T00:00+09:00" }
+    const long = page({ start: "2022-02-01", end: "2026-07-02" }, "")
+    const removed = page({ start: "2026-07-05" }, "本予約")
+    const extended = page({ start: "2021-01-01", end: "2021-02-01" }, "仮押さえ")
+    const rows = [extended, long, removed]
+    const edits = new Set<string>()
+    mocks.query.mockImplementation(({ filter }) => {
+      // Model the conservative case where Notion compares only the start.
+      const [date, edit] = filter.and?.[1].or ?? []
+      return { results: rows.filter(row => !date ||
+        Date.parse(row.properties.実施予定日.date.start) >= Date.parse(date.date.on_or_after) ||
+        (edits.has(row.id) && now >= Date.parse(edit.last_edited_time.on_or_after))) }
+    })
+    try {
+      expect((await getNotionMeetingBlocks(range)).busy).toHaveLength(2)
+      extended.properties.実施予定日.date.end = "2026-07-03"
+      const added = page({ start: "2020-01-01", end: "2026-07-04" }, "スケジュール")
+      rows.splice(2, 1, added)
+      edits.add(extended.id)
+      edits.add(added.id)
+      clock.mockReturnValue(now + 120_000)
+      const refreshed = await getNotionMeetingBlocks(range)
+      expect(mocks.query.mock.calls[1][0].filter.and[1].or).toHaveLength(2)
+      expect(refreshed.busy.map(b => b.start)).toEqual(["2022-01-31T15:00:00.000Z", "2019-12-31T15:00:00.000Z"])
+      expect(refreshed.tentativeDateKeys).toEqual(["2026-07-01", "2026-07-02", "2026-07-03"])
+      edits.clear()
+      clock.mockReturnValue(now + 240_000)
+      expect(await getNotionMeetingBlocks(range)).toEqual(refreshed)
+      clearNotionWorkScheduleBusyCacheForTests()
+      expect(await getNotionMeetingBlocks(range)).toEqual(refreshed)
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it("bounds distinct cached ranges and reclaims expired entries while retaining live results", async () => {
     const now = Date.parse("2026-07-01T00:00:00.000Z")
     const clock = vi.spyOn(Date, "now").mockReturnValue(now)
     const range = (index: number) => ({
-      from: "2026-07-01T00:00:00.000Z",
-      to: new Date(Date.parse("2026-08-01T00:00:00.000Z") + index).toISOString(),
+      from: new Date(Date.UTC(2030 + index, 6, 1)).toISOString(),
+      to: new Date(Date.UTC(2030 + index, 7, 1)).toISOString(),
     })
 
     try {

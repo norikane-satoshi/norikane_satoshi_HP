@@ -6,6 +6,7 @@ import {
 
 import type {
   PageObjectResponse,
+  QueryDataSourceParameters,
   QueryDataSourceResponse,
 } from "@notionhq/client/build/src/api-endpoints"
 
@@ -24,8 +25,6 @@ type BusyInterval = {
   end: string
   source: "notion_work"
 }
-
-type BusyCandidate = { interval: BusyInterval; eventId: string }
 
 function eventIdOf(row: PageObjectResponse): string {
   const id = row.properties.gcal_event_id
@@ -61,17 +60,19 @@ async function cancelledIds(ids: string[]): Promise<Set<string>> {
   }
 }
 
-async function activeIntervals(items: BusyCandidate[]) {
-  const removed = await cancelledIds(items.map(item => item.eventId))
-  return items.filter(item => !removed.has(item.eventId)).map(item => item.interval)
-}
-
+type Bounds = { from: number; to: number }
+type Checkpoint = { from: number; earliestStart: number; readAt: number }
 type CacheEntry = {
   expiresAt: number
-  value: BusyCandidate[]
+  rows: Promise<PageObjectResponse[]>
+  checkpoint?: Checkpoint
 }
 
-const cache = new Map<string, CacheEntry>()
+// Next can bundle the four readers separately in the same process.
+const shared = globalThis as typeof globalThis & {
+  notionWorkSchedules?: Map<string, CacheEntry>
+}
+const cache = shared.notionWorkSchedules ??= new Map<string, CacheEntry>()
 
 export function clearNotionWorkScheduleBusyCacheForTests() {
   cache.clear()
@@ -82,38 +83,8 @@ export async function getNotionWorkScheduleBusyIntervals(args: {
   to: string
   useCache?: boolean
 }): Promise<BusyInterval[]> {
-  const cacheKey = `${args.from}|${args.to}|${IB_WORK_DATA_SOURCE_ID}`
-  const now = Date.now()
-  const cached = cache.get(cacheKey)
-  if (args.useCache !== false && cached && cached.expiresAt > now) return activeIntervals(cached.value)
-
-  const from = new Date(args.from)
-  const to = new Date(args.to)
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from.getTime() >= to.getTime()) {
-    return []
-  }
-
-  const results = await queryWorkSchedulePages(from, to)
-  const intervals = results.flatMap(row => {
-    const interval = toBusyInterval(row)
-    return interval ? [{ interval, eventId: eventIdOf(row) }] : []
-  })
-  if (args.useCache === false) return activeIntervals(intervals)
-
-  const writeTime = Date.now()
-  for (const [key, entry] of cache) {
-    if (entry.expiresAt <= writeTime) cache.delete(key)
-  }
-  cache.set(cacheKey, {
-    expiresAt: now + CACHE_TTL_MS,
-    value: intervals,
-  })
-  if (cache.size > MAX_CACHE_ENTRIES) {
-    const oldestKey = cache.keys().next().value
-    if (oldestKey !== undefined) cache.delete(oldestKey)
-  }
-
-  return activeIntervals(intervals)
+  const rows = await activeWorkPages(new Date(args.from), new Date(args.to), args.useCache)
+  return rows.map(toBusyInterval).filter((interval): interval is BusyInterval => interval !== null)
 }
 
 export async function getNotionWorkTentativeDateKeys(args: {
@@ -128,15 +99,16 @@ export async function getNotionWorkTentativeDateKeys(args: {
 
 /**
  * What keeps a day from meetings: the same busy and 仮 days as for work bookings, except that
- * home prep rows (文脈 ホーム and 仕込み in the name) are left out. Not cached: read once per picker.
+ * home prep rows (文脈 ホーム and 仕込み in the name) are left out.
  */
 export async function getNotionMeetingBlocks(args: {
   from: string
   to: string
+  useCache?: boolean
 }): Promise<{ busy: BusyInterval[]; tentativeDateKeys: string[] }> {
   const from = new Date(args.from)
   const to = new Date(args.to)
-  const rows = (await activeWorkPages(from, to)).filter((row) => !isHomePrepRow(row))
+  const rows = (await activeWorkPages(from, to, args.useCache)).filter((row) => !isHomePrepRow(row))
   return {
     busy: rows
       .map(toBusyInterval)
@@ -167,44 +139,108 @@ function isFullPage(row: QueryDataSourceResponse["results"][number]): row is Pag
   return "properties" in row
 }
 
-async function activeWorkPages(from: Date, to: Date) {
-  const rows = await queryWorkSchedulePages(from, to)
+function scheduleWindow(from: number, to: number, now: number): Bounds {
+  // Include the booking calendar's adjacent grids and the chatbot's rolling nine weeks.
+  const today = new Date(now + JST_OFFSET_MS)
+  const month = (offset: number) =>
+    Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + offset, 1) - JST_OFFSET_MS
+  const window = { from: month(-2), to: month(4) }
+  return from >= window.from && to <= window.to ? window : { from, to }
+}
+
+function overlappingStart(row: PageObjectResponse, range: Bounds): number | null {
+  const date = row.properties[SCHEDULED_AT_PROPERTY]
+  if (date?.type !== "date" || !date.date?.start) return null
+  const start = parseNotionDate(date.date.start, false)
+  const end = date.date.end ? parseNotionDate(date.date.end, true) : endOfJstDay(start)
+  return +start < range.to && +end > range.from ? +start : null
+}
+
+async function activeWorkPages(from: Date, to: Date, useCache = true) {
+  if (!(from < to)) return []
+  const now = Date.now()
+  const requested = { from: +from, to: +to }
+  const window = scheduleWindow(+from, +to, now)
+  const key = `${IB_WORK_DATA_SOURCE_ID}|${window.from}|${window.to}`
+  const previous = cache.get(key)
+  let entry = previous
+  if (!useCache || !entry || entry.expiresAt <= now) {
+    let checkpoint = previous?.checkpoint
+    for (const [id, item] of cache) {
+      // A scan that starts later cannot rule out rows ending before its own window.
+      const known = item.checkpoint
+      if (id.startsWith(IB_WORK_DATA_SOURCE_ID + "|") && known && known.from <= window.from &&
+          (!checkpoint || known.earliestStart > checkpoint.earliestStart)) checkpoint = known
+      if (item.expiresAt <= now) cache.delete(id)
+    }
+    const next: CacheEntry = {
+      expiresAt: now + CACHE_TTL_MS,
+      rows: queryWorkSchedulePages(window, checkpoint).then(({ rows, earliestStart }) => {
+        next.checkpoint = { from: window.from, earliestStart, readAt: now }
+        return rows
+      }).catch(error => {
+        if (cache.get(key) === next) cache.delete(key)
+        throw error
+      }),
+    }
+    cache.set(key, next)
+    if (cache.size > MAX_CACHE_ENTRIES) {
+      const oldest = cache.keys().next().value
+      if (oldest !== undefined) cache.delete(oldest)
+    }
+    entry = next
+  }
+  const rows = (await entry.rows).filter(row => overlappingStart(row, requested) !== null)
   const removed = await cancelledIds(rows.map(eventIdOf))
   return rows.filter(row => !removed.has(eventIdOf(row)))
 }
 
-async function queryWorkSchedulePages(from: Date, to: Date): Promise<PageObjectResponse[]> {
+function scheduleFilter(to: number, previous?: Checkpoint): QueryDataSourceParameters["filter"] {
+  const property = SCHEDULED_AT_PROPERTY
+  const upper = { property, date: { on_or_before: new Date(to).toISOString() } }
+  // Notion does not guarantee that a date lower bound compares the end of a range.
+  // Bootstrap once, then include every known overlap and any newly extended older row.
+  if (!previous) return upper
+  // Allow for date-only values and rounded edit timestamps at the boundary.
+  const earliest = new Date(previous.earliestStart - DAY_MS).toISOString()
+  const edited = new Date(previous.readAt - DAY_MS).toISOString()
+  return { and: [upper, { or: [
+    { property, date: { on_or_after: earliest } },
+    { timestamp: "last_edited_time", last_edited_time: { on_or_after: edited } },
+  ] }] }
+}
+
+async function queryWorkSchedulePages(window: Bounds, previous?: Checkpoint) {
   const notion = getNotionClient()
   if (!notion) {
     throw new Error("NOTION_TOKEN is required to read IB_仕事 scheduled rows.")
   }
 
-  const results: PageObjectResponse[] = []
+  const rows: PageObjectResponse[] = []
+  let earliestStart = window.from
+  const filter = scheduleFilter(window.to, previous)
   let cursor: string | undefined
   do {
     const response: QueryDataSourceResponse = await notion.dataSources.query({
       data_source_id: IB_WORK_DATA_SOURCE_ID,
-      filter: {
-        property: SCHEDULED_AT_PROPERTY,
-        date: { on_or_before: to.toISOString() },
-      },
+      filter_properties: [SCHEDULED_AT_PROPERTY, TITLE_PROPERTY, TASK_TYPE_PROPERTY, CONTEXT_PROPERTY, "gcal_event_id"],
+      filter,
       sorts: [{ property: SCHEDULED_AT_PROPERTY, direction: "ascending" }],
       page_size: 100,
       start_cursor: cursor,
     })
-
     for (const row of response.results) {
       if (!isFullPage(row)) continue
-      const date = row.properties[SCHEDULED_AT_PROPERTY]
-      if (date?.type !== "date" || !date.date?.start) continue
-      const start = parseNotionDate(date.date.start, false)
-      const end = date.date.end ? parseNotionDate(date.date.end, true) : endOfJstDay(start)
-      if (start < to && end > from) results.push(row)
+      const start = overlappingStart(row, window)
+      if (start === null) continue
+      earliestStart = Math.min(earliestStart, start)
+      rows.push(row)
     }
-    if (!response.has_more || !response.next_cursor) break
+    if (!response.has_more) break
+    if (!response.next_cursor) throw new Error("Incomplete Notion schedule pagination")
     cursor = response.next_cursor
   } while (cursor)
-  return results
+  return { rows, earliestStart }
 }
 
 function toBusyInterval(page: PageObjectResponse): BusyInterval | null {

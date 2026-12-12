@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
       const userId = session?.user?.id
       if (userId) excludeEventIds = await ownBookingEventIds(bookingGroupId, userId, isAdmin(session?.user?.email))
     }
-    const days = await findMeetingDays(new Date(), excludeEventIds)
+    const days = await findMeetingDays(new Date(), excludeEventIds, true)
     return NextResponse.json({ days }, { headers: { "Cache-Control": "no-store" } })
   } catch (error) {
     return respondInternalError(error, "meeting_slots_failed")
