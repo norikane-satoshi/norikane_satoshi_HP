@@ -264,9 +264,7 @@ describe("google-calendar helpers", () => {
 
     const busy = await listBusyEventsWithBuffer(...range)
     expect(busy.map((slot) => slot.summary)).toEqual(["【仮キープ】作業 / 鈴木"])
-    await expect(listTentativeHoldEvents(...range)).resolves.toEqual([
-      { start: "2026-12-15T10:00:00+09:00", end: "2026-12-15T18:00:00+09:00" },
-    ])
+    await expect(listTentativeHoldEvents(...range)).resolves.toEqual([])
     await expect(listMeetingCalendarBlocks(...range)).resolves.toEqual({
       busy: [{ start: "2026-12-15T10:00:00+09:00", end: "2026-12-15T18:00:00+09:00" }],
       meetings: [
@@ -390,4 +388,17 @@ describe("google-calendar helpers", () => {
       refreshToken: "refresh_token",
     })
   })
+})
+
+it("classifies HP holds before the Notion mirror exists by JST duration", async () => {
+  const extendedProperties = { private: { source: "hp-booking", notion_task_type: "仮押さえ" } }
+  const start = { dateTime: "2026-12-31T15:00:00Z" }
+  const end = { dateTime: "2027-01-01T15:00:00Z" }
+  mocks.list.mockResolvedValue({ data: { items: [
+    { start, end, summary: "all-day", extendedProperties },
+    { start, end: { dateTime: "2026-12-31T16:00:00Z" }, transparency: "transparent", summary: "timed", extendedProperties },
+  ] } })
+  const range = ["calendar_1", start.dateTime, end.dateTime, "token"] as const
+  expect((await listBusyEventsWithBuffer(...range)).map(slot => slot.summary)).toEqual(["timed"])
+  expect(await listTentativeHoldEvents(...range)).toEqual([{ start: start.dateTime, end: end.dateTime }])
 })

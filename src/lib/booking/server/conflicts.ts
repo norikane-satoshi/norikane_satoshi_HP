@@ -1,21 +1,8 @@
 import type { Prisma, PrismaClient } from "@prisma/client"
 
+import { isJstAllDayInterval } from "@/lib/booking/domain/meeting"
+import { locksWorkDay, workDayEventSelect } from "@/lib/booking/server/work-day-lock"
 import { prisma } from "@/lib/prisma"
-
-export type ConflictBooking = Prisma.BookingTimeSlotGetPayload<{
-  include: {
-    bookingGroup: {
-      include: {
-        customer: {
-          select: {
-            displayName: true
-            user: { select: { email: true } }
-          }
-        }
-      }
-    }
-  }
-}>
 
 type BookingConflictClient = Prisma.TransactionClient | PrismaClient
 
@@ -32,7 +19,7 @@ export async function findConflictingBookings(
   end: Date,
   optionsOrClient: FindConflictOptions | BookingConflictClient = {},
   clientArg?: BookingConflictClient,
-): Promise<ConflictBooking[]> {
+) {
   const client = clientArg ?? (isClient(optionsOrClient) ? optionsOrClient : prisma)
   const options = isClient(optionsOrClient) ? {} : optionsOrClient
   const now = new Date()
@@ -51,25 +38,24 @@ export async function findConflictingBookings(
         ],
       },
     },
-    include: {
+    select: {
+      id: true,
+      startTime: true,
+      endTime: true,
+      status: true,
       bookingGroup: {
-        include: {
-          customer: {
-            select: {
-              displayName: true,
-              user: {
-                select: {
-                  email: true,
-                },
-              },
-            },
-          },
+        select: {
+          status: true,
+          pendingExpiresAt: true,
+          calendarEvents: { select: workDayEventSelect },
         },
       },
     },
-  }) as ConflictBooking[]
+  })
 
+  const workDay = isJstAllDayInterval(start.toISOString(), end.toISOString())
   return slots.filter((slot) => {
+    if (workDay && !locksWorkDay(slot)) return false
     if (!activeStatuses.includes(slot.status as "PENDING_GCAL" | "CONFIRMED")) return false
     if (slot.bookingGroup.status === "PENDING_GCAL_REPLACE") return true
     if (!activeStatuses.includes(slot.bookingGroup.status as "PENDING_GCAL" | "CONFIRMED")) return false

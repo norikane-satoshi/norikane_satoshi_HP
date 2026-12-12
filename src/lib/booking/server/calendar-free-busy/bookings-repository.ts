@@ -1,4 +1,4 @@
-import { isMeetingTitle } from "@/lib/booking/domain/meeting"
+import { locksWorkDay, workDayEventSelect } from "@/lib/booking/server/work-day-lock"
 
 export type CalendarBookingFromApi = {
   id: string
@@ -44,7 +44,7 @@ async function listBookingsWithWhere(
           status: true,
           bufferBeforeHours: true,
           bufferAfterHours: true,
-          calendarEvents: { select: { summary: true } },
+          calendarEvents: { select: workDayEventSelect },
           customer: {
             select: {
               userId: true,
@@ -55,10 +55,9 @@ async function listBookingsWithWhere(
     },
   })
 
-  // Meetings never lock a day, so they are not calendar bookings here (see AGENTS.md).
-  return dbBookings.filter(({ bookingGroup }) =>
-    bookingGroup.status !== "PENDING_GCAL_DELETE" && bookingGroup.status !== "CANCELLED"
-    && !bookingGroup.calendarEvents.some((event) => isMeetingTitle(event.summary)),
+  return dbBookings.filter(booking =>
+    booking.bookingGroup.status !== "PENDING_GCAL_DELETE" && booking.bookingGroup.status !== "CANCELLED"
+    && locksWorkDay(booking),
   ).map((booking) => ({
     id: booking.id,
     bookingGroupId: booking.bookingGroupId,

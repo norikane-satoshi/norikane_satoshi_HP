@@ -250,6 +250,10 @@ function isNotionMirroredAllDayEvent(event: {
   return isAllDayEvent(event) && Boolean(event.extendedProperties?.private?.notion_page_id)
 }
 
+function isHpHold(properties?: Record<string, string> | null): boolean {
+  return properties?.source === "hp-booking" && properties.notion_task_type === "仮押さえ"
+}
+
 // A cancelled booking's event stays on the calendar until the daily cleanup deletes it.
 // It no longer holds its time, so readers skip it from the moment the cancel is requested.
 function isCancelRequested(event: {
@@ -283,7 +287,8 @@ export async function listBusyEventsWithBuffer(
     })
 
     for (const event of response.data.items ?? []) {
-      if (isCancelRequested(event) || event.transparency === "transparent") continue
+      if (isCancelRequested(event)) continue
+      if (isHpHold(event.extendedProperties?.private) ? isAllDayEvent(event) : event.transparency === "transparent") continue
       // IB_仕事 のミラーである終日イベントは、GCal 側からは仮押さえ（選択可）と
       // 本予約（NG）を区別できない。タスク種別を持つ Notion 経路を唯一の権威にする。
       if (isNotionMirroredAllDayEvent(event)) continue
@@ -339,9 +344,7 @@ export async function listTentativeHoldEvents(
     })
 
     for (const event of response.data.items ?? []) {
-      const privateProperties = event.extendedProperties?.private
-      if (privateProperties?.source !== "hp-booking") continue
-      if (privateProperties.notion_task_type !== "仮押さえ") continue
+      if (!isHpHold(event.extendedProperties?.private) || !isAllDayEvent(event)) continue
       if (isCancelRequested(event)) continue
       if (isMeetingTitle(event.summary)) continue
 
@@ -402,8 +405,7 @@ export async function listMeetingCalendarBlocks(
       }
       const privateProperties = event.extendedProperties?.private
       if (privateProperties?.notion_page_id) continue
-      const tentativeHold = privateProperties?.source === "hp-booking" && privateProperties.notion_task_type === "仮押さえ"
-      if (event.transparency === "transparent" && !tentativeHold) continue
+      if (event.transparency === "transparent" && !isHpHold(privateProperties)) continue
       busy.push({ start, end })
     }
 

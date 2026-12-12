@@ -77,3 +77,14 @@ describe("calendar booking repository", () => {
     expect(bookings.map((booking) => booking.id)).toEqual(["work"])
   })
 })
+
+it("keeps all-day chat holds selectable and confirmed work blocked", async () => {
+  mocks.findMany.mockResolvedValue(["仮押さえ", "本予約"].map(notionTaskType => ({
+    id: notionTaskType,
+    startTime: new Date("2026-12-31T15:00:00Z"),
+    endTime: new Date("2027-01-01T15:00:00Z"),
+    bookingGroup: { status: "CONFIRMED", customer: {}, calendarEvents: [{ summary: "Work", status: "CONFIRMED", notionTaskType }] },
+  })))
+  const bookings = await listAllBookings("2026-12-31T15:00:00Z", "2027-01-01T15:00:00Z")
+  expect(bookings.map(booking => booking.id)).toEqual(["本予約"])
+})

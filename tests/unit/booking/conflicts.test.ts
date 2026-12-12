@@ -16,50 +16,12 @@ import {
 } from "@/lib/booking/domain/conflicts"
 import {
   findConflictingBookings,
-  type ConflictBooking,
 } from "@/lib/booking/server/conflicts"
 
-function conflict(overrides: Partial<ConflictBooking> = {}): ConflictBooking {
-  const now = new Date("2026-06-10T00:00:00.000Z")
+function conflict() {
   return {
-    id: "slot_1",
-    bookingGroupId: "group_1",
     startTime: new Date("2026-06-10T01:00:00.000Z"),
     endTime: new Date("2026-06-10T02:00:00.000Z"),
-    previousStartTime: null,
-    previousEndTime: null,
-    status: "CONFIRMED",
-    createdAt: now,
-    updatedAt: now,
-    bookingGroup: {
-      id: "group_1",
-      customerId: "customer_1",
-      teamId: null,
-      status: "CONFIRMED",
-      projectTitle: "Booked",
-      memo: null,
-      contactName: "Satoshi",
-      companyName: null,
-      customerEmail: null,
-      phone: null,
-      dueDate: null,
-      pendingExpiresAt: null,
-      bufferBeforeHours: 1,
-      bufferAfterHours: 1,
-      gcalEventId: null,
-      notionPageId: null,
-      originatedFrom: null,
-      lineUserId: null,
-      chatConversationId: null,
-      chatbotIdempotencyKey: null,
-      createdAt: now,
-      updatedAt: now,
-      customer: {
-        displayName: "Satoshi",
-        user: { email: "satoshi@example.com" },
-      },
-    },
-    ...overrides,
   }
 }
 
@@ -136,11 +98,9 @@ describe("findConflictingBookings", () => {
     expect(result).toHaveLength(1)
     expect(result[0]).toMatchObject({
       id: "slot_1",
-      bookingGroupId: "group_1",
       status: "CONFIRMED",
       bookingGroup: expect.objectContaining({
         status: "CONFIRMED",
-        projectTitle: "Project",
       }),
     })
   })
@@ -287,4 +247,20 @@ describe("conflict verdicts", () => {
     expect(resolveConflictForFinalSubmit([])).toBeNull()
     expect(resolveConflictForFinalSubmit([existing])).toBe("slot_taken")
   })
+})
+
+it("allows day requests over meetings and all-day holds but reserves the actual meeting time", async () => {
+  const start = new Date("2026-06-09T15:00:00Z")
+  const end = new Date("2026-06-10T15:00:00Z")
+  const entries = ["【打ち合わせ】Project", "Hold", "Work"].map((summary, i) => ({
+    id: summary,
+    ...(i ? { startTime: start, endTime: end } : conflict()),
+    status: "CONFIRMED",
+    bookingGroup: { status: "CONFIRMED", pendingExpiresAt: null, calendarEvents: [
+      { summary, status: "CONFIRMED", notionTaskType: i === 2 ? "本予約" : "仮押さえ" },
+    ] },
+  }))
+  mocks.prisma.bookingTimeSlot.findMany.mockResolvedValue(entries)
+  expect((await findConflictingBookings(start, end)).map(slot => slot.id)).toEqual(["Work"])
+  expect(await findConflictingBookings(entries[0].startTime, entries[0].endTime)).toHaveLength(3)
 })
