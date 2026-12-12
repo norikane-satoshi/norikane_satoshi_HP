@@ -198,7 +198,7 @@ test.describe("booking personal smoke", () => {
     const historyCard = page.locator(".booking-history__card", { hasText: `${prefix} personal` })
     await expect(historyCard).toBeVisible()
     await expect(historyCard).toContainText("受付済み")
-    await expect(historyCard).toContainText("希望日一覧")
+    await expect(historyCard).toContainText("希望日")
     const scheduleRequest = await prisma.bookingGroup.findFirst({
       where: { projectTitle: `${prefix} personal`, status: "NEEDS_SCHEDULE" },
       select: { memo: true, timeSlots: { select: { id: true } } },

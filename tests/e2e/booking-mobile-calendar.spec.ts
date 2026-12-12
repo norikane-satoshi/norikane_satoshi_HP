@@ -388,20 +388,21 @@ test("LINE LIFF booking entry separates today and candidate colors and connects 
       tentative: "#d9a514",
     }
   })
+  // DESIGN.md: today is the one red; selected (candidate) and booked days are ivory.
   expect(stateColors).toEqual({
-    today: "#b13f78",
-    candidate: "#0f8a72",
-    busy: "#366fcc",
+    today: "#e5484d",
+    candidate: "#ece6dc",
+    busy: "#ece6dc",
     tentative: "#d9a514",
   })
-  expect(new Set(Object.values(stateColors)).size).toBe(4)
+  expect(stateColors.today).not.toBe(stateColors.candidate)
 
   const todayFrame = page.locator('.fc-daygrid-day[data-date="2026-07-19"] .fc-daygrid-day-frame')
   const todayVisual = await todayFrame.evaluate((element) => {
     const style = getComputedStyle(element)
     return { background: style.backgroundColor, border: style.borderTopColor }
   })
-  await expect(page.locator('.fc-daygrid-day[data-date="2026-07-19"] .booking-calendar__today-label')).toHaveCSS("color", "rgb(177, 63, 120)")
+  await expect(page.locator('.fc-daygrid-day[data-date="2026-07-19"] .booking-calendar__today-label')).toHaveCSS("color", "rgb(229, 72, 77)")
 
   for (let index = 0; index < 2; index += 1) {
     await page.locator(".fc-next-button").click()

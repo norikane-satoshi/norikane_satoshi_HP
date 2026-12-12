@@ -17,6 +17,7 @@ test("renders Booking Order prefill fields without cross-field leakage", async (
         tier: "tier-2-gemini-flash",
         ui: {
           kind: "booking-card",
+          confirmationEvidenceVersion: 1,
           suggestedSlots: [
             {
               start: "2026-07-10T01:00:00.000Z",
@@ -74,7 +75,6 @@ test("renders Booking Order prefill fields without cross-field leakage", async (
   await expect(chatbot.getByLabel("氏名")).toHaveValue("田中 太郎")
   await expect(chatbot.getByLabel("会社名")).toHaveValue("株式会社サンプル")
   await expect(chatbot.getByLabel("メール")).toHaveValue("client@example.jp")
-  await expect(chatbot.getByLabel("補足")).toHaveValue(
-    "共有事項: 当日立ち会い希望\n尺: 2.5h\n作業場所: リモート",
-  )
+  // Only the customer's own note is shown; the job details are added to the memo when the booking is sent.
+  await expect(chatbot.getByLabel("補足")).toHaveValue("共有事項: 当日立ち会い希望")
 })
