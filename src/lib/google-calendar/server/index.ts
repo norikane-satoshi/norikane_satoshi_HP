@@ -254,6 +254,14 @@ function isNotionMirroredAllDayEvent(event: {
   return isAllDayEvent(event) && Boolean(event.extendedProperties?.private?.notion_page_id)
 }
 
+// A cancelled booking's event stays on the calendar until the daily cleanup deletes it.
+// It no longer holds its time, so readers skip it from the moment the cancel is requested.
+function isCancelRequested(event: {
+  extendedProperties?: { private?: Record<string, string> | null } | null
+}): boolean {
+  return event.extendedProperties?.private?.[HP_BOOKING_CANCEL_REQUESTED_KEY] === "1"
+}
+
 export async function listBusyEventsWithBuffer(
   calendarId: string,
   timeMin: string,
@@ -338,6 +346,7 @@ export async function listTentativeHoldEvents(
       const privateProperties = event.extendedProperties?.private
       if (privateProperties?.source !== "hp-booking") continue
       if (privateProperties.notion_task_type !== "仮押さえ") continue
+      if (isCancelRequested(event)) continue
       if (isMeetingTitle(event.summary)) continue
 
       const start = event.start?.dateTime ?? event.start?.date
@@ -387,6 +396,7 @@ export async function listMeetingCalendarBlocks(
 
     for (const event of response.data.items ?? []) {
       if (event.id && excludeEventIds.has(event.id)) continue
+      if (isCancelRequested(event)) continue
       const start = event.start?.dateTime ?? toJstMidnightIso(event.start?.date)
       const end = event.end?.dateTime ?? toJstMidnightIso(event.end?.date)
       if (!start || !end) continue

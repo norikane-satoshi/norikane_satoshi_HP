@@ -276,6 +276,43 @@ describe("google-calendar helpers", () => {
     })
   })
 
+  it("frees the time of a cancelled booking before the daily cleanup deletes its event", async () => {
+    const cancelled = {
+      private: {
+        source: "hp-booking",
+        notion_task_type: "仮押さえ",
+        booking_group_id: "group_1",
+        hp_booking_cancel_requested: "1",
+        hp_booking_cancel_acknowledged: "1",
+      },
+    }
+    mocks.list.mockResolvedValue({
+      data: {
+        items: [
+          {
+            summary: "【仮キープ】【打ち合わせ】案件（Google Meet） / 試験",
+            transparency: "transparent",
+            start: { dateTime: "2027-01-09T21:30:00+09:00" },
+            end: { dateTime: "2027-01-09T22:00:00+09:00" },
+            extendedProperties: cancelled,
+          },
+          {
+            summary: "【仮キープ】作業 / 試験",
+            transparency: "transparent",
+            start: { date: "2027-01-12" },
+            end: { date: "2027-01-13" },
+            extendedProperties: cancelled,
+          },
+        ],
+      },
+    })
+    const range = ["calendar_1", "2027-01-01T00:00:00.000Z", "2027-02-01T00:00:00.000Z", "access_token"] as const
+
+    await expect(listMeetingCalendarBlocks(...range)).resolves.toEqual({ busy: [], meetings: [] })
+    await expect(listTentativeHoldEvents(...range)).resolves.toEqual([])
+    await expect(listBusyEventsWithBuffer(...range)).resolves.toEqual([])
+  })
+
   it("leaves copies of IB_仕事 rows to the Notion reader when listing meeting blocks", async () => {
     mocks.list.mockResolvedValue({
       data: {
