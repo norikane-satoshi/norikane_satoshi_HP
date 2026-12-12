@@ -210,11 +210,24 @@ describe("GET /api/calendar/free-busy", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           bookingGroup: {
-            teamId: "team_1",
             customer: {
               userId: { in: ["user_1", "user_2"] },
             },
           },
+        }),
+      }),
+    )
+  })
+
+  it("excludes departed members even when the viewer remains in the channel", async () => {
+    mockCalendar()
+    mocks.listTeamMemberUserIds.mockResolvedValueOnce(["user_1", "user_2"]).mockResolvedValueOnce(["user_1"])
+    await GET(request("team_1"))
+    await GET(request("team_1"))
+    expect(mocks.prisma.bookingTimeSlot.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          bookingGroup: { customer: { userId: { in: ["user_1"] } } },
         }),
       }),
     )

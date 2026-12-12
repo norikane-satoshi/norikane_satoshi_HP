@@ -100,6 +100,7 @@ export async function getCalendarFreeBusyForUser(input: {
   }
   const authorized = { ...input, bookingUserIds }
   const key = cacheKey(userId, teamId, timeMin, timeMax, isCalendarAdmin)
+    + (teamId ? JSON.stringify([...bookingUserIds].sort()) : "")
   const now = nowMs()
   const cached = useCache ? freeBusyCache.get(key) : undefined
   if (cached && cached.expiresAt > now) {
@@ -151,14 +152,14 @@ async function loadCalendarFreeBusyForUser(input: {
   isCalendarAdmin?: boolean
   useCache?: boolean
 }, key: string, backgroundRefresh: boolean, cacheRevision: number): Promise<CalendarFreeBusyResult> {
-  const { userId, teamId, timeMin, timeMax, calendarId, isCalendarAdmin = false, useCache = true } = input
+  const { userId, timeMin, timeMax, calendarId, isCalendarAdmin = false, useCache = true } = input
   const timings: CalendarFreeBusyTimings = { db: 0, oauthRefresh: 0, gcal: 0 }
   const dbStarted = performance.now()
   let bookings: CalendarBookingFromApi[]
   if (isCalendarAdmin) {
     bookings = await listAllBookings(timeMin, timeMax)
   } else {
-    bookings = await listBookings(timeMin, timeMax, input.bookingUserIds, teamId)
+    bookings = await listBookings(timeMin, timeMax, input.bookingUserIds)
   }
   timings.db = elapsedSince(dbStarted)
 

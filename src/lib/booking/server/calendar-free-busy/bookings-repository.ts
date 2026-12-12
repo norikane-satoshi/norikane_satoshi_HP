@@ -16,7 +16,6 @@ async function listBookingsWithWhere(
   timeMin: string,
   timeMax: string,
   bookingGroupWhere: {
-    teamId?: string
     customer?: {
       userId: { in: string[] }
     }
@@ -75,10 +74,8 @@ export async function listBookings(
   timeMin: string,
   timeMax: string,
   userIds: string[],
-  teamId?: string | null,
 ): Promise<CalendarBookingFromApi[]> {
   return listBookingsWithWhere(timeMin, timeMax, {
-    ...(teamId ? { teamId } : {}),
     customer: {
       userId: { in: userIds },
     },
