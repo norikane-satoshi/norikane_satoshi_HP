@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/lib/google-calendar/server", () => ({
+  HP_BOOKING_CANCEL_REQUESTED_KEY: "hp_booking_cancel_requested",
   HP_BOOKING_CANCEL_ACK_KEY: "hp_booking_cancel_acknowledged",
   createCalendarEvent: mocks.createCalendarEvent,
   deleteCalendarEventWithAccessToken: mocks.deleteCalendarEventWithAccessToken,
@@ -435,6 +436,35 @@ describe("booking calendar event lifecycle", () => {
     expect(mocks.bookingGroup.update).toHaveBeenLastCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: "CANCELLED", gcalEventId: null }),
     }))
+  })
+
+  it.each(["0", "1"])("leaves another group's event untouched with ack %s", async (ack) => {
+    mocks.getCalendarEvent.mockResolvedValue({
+      id: "group1",
+      privateProperties: { booking_group_id: "other", hp_booking_cancel_acknowledged: ack },
+    })
+    const result = await syncCalendarEventIntent({
+      event: event({ status: BOOKING_CALENDAR_EVENT_STATUS.pendingDelete }),
+      calendarId: "calendar_1",
+      accessToken: "token",
+    })
+    expect(result.ok).toBe(false)
+    expect(mocks.requestCalendarEventCancellation).not.toHaveBeenCalled()
+    expect(mocks.deleteCalendarEventWithAccessToken).not.toHaveBeenCalled()
+  })
+
+  it("waits for acknowledgement without rewriting an already transparent request", async () => {
+    mocks.getCalendarEvent.mockResolvedValue({
+      id: "group1", transparency: "transparent", privateProperties: { hp_booking_cancel_requested: "1" },
+    })
+    const result = await syncCalendarEventIntent({
+      event: event({ status: BOOKING_CALENDAR_EVENT_STATUS.pendingDelete }),
+      calendarId: "calendar_1",
+      accessToken: "token",
+    })
+    expect(result.ok).toBe(false)
+    expect(mocks.requestCalendarEventCancellation).not.toHaveBeenCalled()
+    expect(mocks.deleteCalendarEventWithAccessToken).not.toHaveBeenCalled()
   })
 
   it("requests a transparent cancellation before deleting a mirrored event", async () => {

@@ -8,6 +8,7 @@ import {
   deleteCalendarEventWithAccessToken,
   getCalendarEvent,
   HP_BOOKING_CANCEL_ACK_KEY,
+  HP_BOOKING_CANCEL_REQUESTED_KEY,
   requestCalendarEventCancellation,
   updateCalendarEvent,
   type CalendarEventSnapshot,
@@ -126,10 +127,11 @@ function errorCode(error: unknown): string {
 }
 
 function assertCalendarEventOwnership(
-  existing: { bookingGroupId?: string },
+  existing: Pick<CalendarEventSnapshot, "bookingGroupId" | "privateProperties">,
   event: BookingCalendarEvent,
 ): void {
-  if (existing.bookingGroupId && existing.bookingGroupId !== event.bookingGroupId) {
+  const groupId = existing.bookingGroupId ?? existing.privateProperties?.booking_group_id
+  if (groupId && groupId !== event.bookingGroupId) {
     throw Object.assign(new Error("Google Calendar event belongs to another booking group"), {
       code: "calendar_event_ownership_mismatch",
     })
@@ -272,21 +274,23 @@ export async function syncCalendarEventIntent(input: {
   try {
     if (status === BOOKING_CALENDAR_EVENT_STATUS.pendingDelete) {
       const existing = await getCalendarEvent({ calendarId, eventId: event.eventId, accessToken })
-      if (existing?.privateProperties[HP_BOOKING_CANCEL_ACK_KEY] !== "1") {
-        if (existing) {
-          await requestCalendarEventCancellation({
-            calendarId,
-            eventId: event.eventId,
-            bookingGroupId: event.bookingGroupId,
-            accessToken,
-          })
+      if (existing) {
+        assertCalendarEventOwnership(existing, event)
+        if (existing.privateProperties[HP_BOOKING_CANCEL_ACK_KEY] !== "1") {
+          if (existing.privateProperties[HP_BOOKING_CANCEL_REQUESTED_KEY] !== "1" || existing.transparency !== "transparent") {
+            await requestCalendarEventCancellation({
+              calendarId,
+              eventId: event.eventId,
+              bookingGroupId: event.bookingGroupId,
+              accessToken,
+            })
+          }
           await prisma.bookingCalendarEvent.update({
             where: { eventId: event.eventId },
             data: { lastVerifiedAt: new Date(), lastErrorCode: null },
           })
           return { eventId: event.eventId, action: "delete_requested", ok: false }
         }
-      } else {
         await deleteCalendarEventWithAccessToken({ calendarId, eventId: event.eventId, accessToken })
       }
       await prisma.bookingCalendarEvent.update({
