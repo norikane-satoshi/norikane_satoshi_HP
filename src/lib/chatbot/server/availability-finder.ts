@@ -16,7 +16,7 @@ export type AttendanceConflictResolver = (args: {
   to: string
 }) => Promise<Array<{ start: string; end: string; bookingId: string }>>
 
-// 【仮キープ】は実施時間を持たない終日レコードで運用される。busy（時間指定の確定予定）
+// 【仮キープ】は実施時間を持たない終日レコードで運用される。busy（時間指定の予定と終日の NG 日）
 // とは別枠で受け取る。仮キープは上書き可能なソフトロックなので候補からは外さず、
 // 予約カレンダー（/booking, /line/booking）と同じく「仮」として提示する。
 export type TentativeDateKeysFetcher = (args: {
@@ -90,7 +90,6 @@ export async function findPreferredDateCalendar(args: Omit<CandidateSearchArgs, 
   const normalizedBusyIntervals = busyIntervals
     .map(normalizeInterval)
     .filter(isValidInterval)
-    .filter(isTimedBusyInterval)
   const tentativeDateKeys = withinJstDateKeyRange(rawTentativeDateKeys, busyFrom, searchTo)
   const tentativeDateKeySet = new Set(tentativeDateKeys)
   const candidates = buildCandidateWindows({
@@ -341,20 +340,6 @@ function isValidInterval(interval: Interval): boolean {
     !Number.isNaN(interval.end.getTime()) &&
     interval.start.getTime() < interval.end.getTime()
   )
-}
-
-function isTimedBusyInterval(interval: Interval): boolean {
-  return !isJstAllDayInterval(interval)
-}
-
-function isJstAllDayInterval(interval: Interval): boolean {
-  const durationMs = interval.end.getTime() - interval.start.getTime()
-  if (durationMs <= 0 || durationMs % DAY_MS !== 0) return false
-  return isJstDayStart(interval.start) && isJstDayStart(interval.end)
-}
-
-function isJstDayStart(date: Date): boolean {
-  return (date.getTime() + JST_OFFSET_MS) % DAY_MS === 0
 }
 
 function overlaps(a: Interval, b: Interval): boolean {

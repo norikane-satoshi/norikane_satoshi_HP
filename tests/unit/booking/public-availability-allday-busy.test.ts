@@ -67,3 +67,11 @@ describe("buildPublicAvailabilityMonth full-day busy", () => {
     expect(statusOf(month, "2026-12-02")).toBe("tentative")
   })
 })
+
+it("locks both JST days touched by a 24-hour job starting at 09:00 JST", () => {
+  const month = buildPublicAvailabilityMonth({
+    month: "2026-12", now: NOW,
+    busy: [{ start: "2026-12-30T00:00:00Z", end: "2026-12-31T00:00:00Z" }],
+  })
+  expect(month.busyDateKeys).toEqual(["2026-12-30", "2026-12-31"])
+})

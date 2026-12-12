@@ -313,6 +313,15 @@ describe("google-calendar helpers", () => {
     await expect(listBusyEventsWithBuffer(...range)).resolves.toEqual([])
   })
 
+  it("skips cancelled opaque entries and JST all-day mirrors even in UTC", async () => {
+    const times = { start: { dateTime: "2026-12-30T15:00:00Z" }, end: { dateTime: "2026-12-31T15:00:00Z" } }
+    mocks.list.mockResolvedValue({ data: { items: [
+      { ...times, extendedProperties: { private: { notion_page_id: "mirror" } } },
+      { ...times, extendedProperties: { private: { hp_booking_cancel_requested: "1" } } },
+    ] } })
+    await expect(listBusyEventsWithBuffer("calendar_1", "2026-12-01T00:00:00Z", "2027-01-01T00:00:00Z", "token")).resolves.toEqual([])
+  })
+
   it("leaves copies of IB_仕事 rows to the Notion reader when listing meeting blocks", async () => {
     mocks.list.mockResolvedValue({
       data: {

@@ -98,3 +98,24 @@ describe("実施時間を持たない日時型（JST 0:00 → 0:00）", () => {
     ])
   })
 })
+
+it("keeps the last JST day when the query uses UTC midnight equivalents", async () => {
+  respond([page({ start: "2026-12-30", end: "2027-01-01" }, "仮押さえ")])
+  await expect(getNotionWorkTentativeDateKeys({
+    from: "2026-12-30T15:00:00Z", to: "2026-12-31T15:00:00Z",
+  })).resolves.toEqual(["2026-12-31"])
+})
+
+it("classifies UTC instants at JST midnight just like +09:00", async () => {
+  respond([page({ start: "2026-08-30T15:00:00Z", end: "2026-08-31T15:00:00Z" }, "仮押さえ")])
+  await expect(getNotionWorkScheduleBusyIntervals(AUG)).resolves.toEqual([])
+  await expect(getNotionWorkTentativeDateKeys(AUG)).resolves.toEqual(["2026-08-31"])
+})
+
+it("reads the current schedule even after ten pages of older jobs", async () => {
+  for (let i = 1; i <= 10; i++) {
+    mocks.query.mockResolvedValueOnce({ results: [page({ start: "2025-01-01" }, null)], has_more: true, next_cursor: String(i) })
+  }
+  respond([page({ start: "2026-08-31" }, null)])
+  await expect(getNotionWorkScheduleBusyIntervals(AUG)).resolves.toHaveLength(1)
+})

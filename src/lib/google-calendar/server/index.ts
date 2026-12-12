@@ -3,7 +3,7 @@ import { assertBookingExternalWritesEnabled } from "@/lib/booking/server/externa
 import { google } from "googleapis"
 
 import { calendarBookingSummary } from "@/lib/booking/domain/calendar-summary"
-import { isMeetingTitle } from "@/lib/booking/domain/meeting"
+import { isJstAllDayInterval, isMeetingTitle } from "@/lib/booking/domain/meeting"
 import { prisma } from "@/lib/prisma"
 
 const CALENDAR_SCOPES = [
@@ -230,8 +230,6 @@ function toJstMidnightIso(date: string | null | undefined): string | undefined {
   return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
 }
 
-const JST_MIDNIGHT_DATETIME = /T00:00(:00(\.\d+)?)?\+09:00$/
-
 // 終日は日付フィールドだけとは限らない。IB_仕事 の【仮キープ】は JST 0:00 → 0:00 の
 // dateTime としてミラーされることがあり、これも時刻の幅を持たない終日枠である。
 function isAllDayEvent(event: {
@@ -241,9 +239,7 @@ function isAllDayEvent(event: {
   const start = event.start?.dateTime
   const end = event.end?.dateTime
   if (!start) return Boolean(event.start?.date)
-  if (!end) return false
-  if (!JST_MIDNIGHT_DATETIME.test(start) || !JST_MIDNIGHT_DATETIME.test(end)) return false
-  return new Date(end).getTime() > new Date(start).getTime()
+  return Boolean(end && isJstAllDayInterval(start, end))
 }
 
 function isNotionMirroredAllDayEvent(event: {
@@ -287,7 +283,7 @@ export async function listBusyEventsWithBuffer(
     })
 
     for (const event of response.data.items ?? []) {
-      if (event.transparency === "transparent") continue
+      if (isCancelRequested(event) || event.transparency === "transparent") continue
       // IB_仕事 のミラーである終日イベントは、GCal 側からは仮押さえ（選択可）と
       // 本予約（NG）を区別できない。タスク種別を持つ Notion 経路を唯一の権威にする。
       if (isNotionMirroredAllDayEvent(event)) continue

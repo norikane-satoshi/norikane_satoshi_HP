@@ -47,6 +47,12 @@ export function addDateKeyDays(dateKey: string, days: number): string {
   return new Date(Date.parse(`${dateKey}T00:00:00.000Z`) + days * DAY_MS).toISOString().slice(0, 10)
 }
 
+export function isJstAllDayInterval(start: string, end: string): boolean {
+  const from = Date.parse(start)
+  const to = Date.parse(end)
+  return to > from && (from + JST_OFFSET_MS) % DAY_MS === 0 && (to + JST_OFFSET_MS) % DAY_MS === 0
+}
+
 function jstDayStartMs(dateKey: string): number {
   return Date.parse(`${dateKey}T00:00:00.000+09:00`)
 }

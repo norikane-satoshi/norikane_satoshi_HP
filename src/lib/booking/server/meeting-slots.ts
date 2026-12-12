@@ -20,7 +20,6 @@ export async function findMeetingDays(now = new Date(), excludeEventIds: Readonl
 
   const from = addDateKeyDays(jstDateKey(now), 1)
   const to = addDateKeyDays(from, MEETING_LOOKAHEAD_DAYS - 1)
-  // JST strings, like the other calendars: the Notion reader takes date keys from their first 10 characters.
   const timeMin = `${from}T00:00:00.000+09:00`
   const timeMax = `${addDateKeyDays(to, 1)}T00:00:00.000+09:00`
 

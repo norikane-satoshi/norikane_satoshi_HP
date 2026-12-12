@@ -1,4 +1,4 @@
-import { isHomePrepWork, isMeetingTitle } from "@/lib/booking/domain/meeting"
+import { addDateKeyDays, isHomePrepWork, isJstAllDayInterval, isMeetingTitle, jstDateKey } from "@/lib/booking/domain/meeting"
 import {
   getNotionClient,
   IB_WORK_DATA_SOURCE_ID,
@@ -18,7 +18,6 @@ const CACHE_TTL_MS = 120_000
 const MAX_CACHE_ENTRIES = 32
 const DAY_MS = 24 * 60 * 60 * 1000
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000
-const MAX_QUERY_PAGES = 10
 
 type BusyInterval = {
   start: string
@@ -84,18 +83,10 @@ export async function getNotionWorkTentativeDateKeys(args: {
   from: string
   to: string
 }): Promise<string[]> {
-  const notion = getNotionClient()
-  if (!notion) {
-    throw new Error("NOTION_TOKEN is required to read IB_仕事 scheduled rows.")
-  }
-
-  const fromKey = args.from.slice(0, 10)
-  const toKey = args.to.slice(0, 10)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromKey) || !/^\d{4}-\d{2}-\d{2}$/.test(toKey) || fromKey >= toKey) {
-    return []
-  }
-
-  return collectTentativeDateKeys(await queryWorkSchedulePages(args.to), fromKey, toKey)
+  const from = parseNotionDate(args.from, false)
+  const to = parseNotionDate(args.to, false)
+  if (!(from < to)) return []
+  return collectTentativeDateKeys(await queryWorkSchedulePages(args.to), from, to)
 }
 
 /**
@@ -114,11 +105,13 @@ export async function getNotionMeetingBlocks(args: {
       .map(toBusyInterval)
       .filter((interval): interval is BusyInterval => interval !== null)
       .filter((interval) => overlaps(interval, from, to)),
-    tentativeDateKeys: collectTentativeDateKeys(rows, args.from.slice(0, 10), args.to.slice(0, 10)),
+    tentativeDateKeys: collectTentativeDateKeys(rows, from, to),
   }
 }
 
-function collectTentativeDateKeys(rows: PageObjectResponse[], fromKey: string, toKey: string): string[] {
+function collectTentativeDateKeys(rows: PageObjectResponse[], from: Date, to: Date): string[] {
+  const fromKey = jstDateKey(from)
+  const lastKey = jstDateKey(new Date(to.getTime() - 1))
   const dateKeys = new Set<string>()
   for (const row of rows) {
     if (getTaskType(row) !== TENTATIVE_TASK_TYPE || isMeetingRow(row)) continue
@@ -127,7 +120,7 @@ function collectTentativeDateKeys(rows: PageObjectResponse[], fromKey: string, t
     if (!isEffectivelyAllDay(property.date.start, property.date.end)) continue
 
     for (const cursor of allDayDateKeys(property.date.start, property.date.end)) {
-      if (cursor >= fromKey && cursor < toKey) dateKeys.add(cursor)
+      if (cursor >= fromKey && cursor <= lastKey) dateKeys.add(cursor)
     }
   }
 
@@ -146,7 +139,7 @@ async function queryWorkSchedulePages(to: string): Promise<PageObjectResponse[]>
 
   const results: PageObjectResponse[] = []
   let cursor: string | undefined
-  for (let i = 0; i < MAX_QUERY_PAGES; i += 1) {
+  do {
     const response: QueryDataSourceResponse = await notion.dataSources.query({
       data_source_id: IB_WORK_DATA_SOURCE_ID,
       filter: {
@@ -163,7 +156,7 @@ async function queryWorkSchedulePages(to: string): Promise<PageObjectResponse[]>
     }
     if (!response.has_more || !response.next_cursor) break
     cursor = response.next_cursor
-  }
+  } while (cursor)
   return results
 }
 
@@ -228,38 +221,23 @@ function hasTime(value: string): boolean {
   return value.includes("T")
 }
 
-const JST_MIDNIGHT = /T00:00(:00(\.000)?)?\+09:00$/
-
 // 「実施時間あり」は時刻の幅があることを指す。JST 0:00 から JST 0:00 までの日時型は
 // 時刻情報を持たないので、日付型と同じ終日として扱う。予約フォーム由来の【仮キープ】が
 // 00:00〜翌00:00 で入ってくるため、T の有無だけで判定すると仮キープが NG 日になる。
 function isEffectivelyAllDay(start: string, end: string | null | undefined): boolean {
   if (!hasTime(start)) return true
   if (!end || !hasTime(end)) return false
-  if (!JST_MIDNIGHT.test(start) || !JST_MIDNIGHT.test(end)) return false
-  return new Date(end).getTime() > new Date(start).getTime()
+  return isJstAllDayInterval(start, end)
 }
 
 // 終日レコードが覆う JST 日付を返す。日付型の end は当日を含み、日時型の end は
 // 翌 0:00（排他）を指すので、後者は 1 日引いてから展開する。
 function allDayDateKeys(start: string, end: string | null | undefined): string[] {
-  const startKey = start.slice(0, 10)
-  let lastKey = startKey
-  if (end) lastKey = hasTime(end) ? addDays(end.slice(0, 10), -1) : end.slice(0, 10)
-  if (lastKey < startKey) lastKey = startKey
+  const startKey = jstDateKey(parseNotionDate(start, false))
+  const lastKey = end ? jstDateKey(new Date(parseNotionDate(end, true).getTime() - 1)) : startKey
   const keys: string[] = []
-  for (let cursor = startKey; cursor <= lastKey; cursor = addDays(cursor, 1)) keys.push(cursor)
+  for (let cursor = startKey; cursor <= lastKey; cursor = addDateKeyDays(cursor, 1)) keys.push(cursor)
   return keys
-}
-
-function addDays(dateKey: string, days: number): string {
-  const [year = "0", month = "1", day = "1"] = dateKey.split("-")
-  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day) + days))
-  return [
-    String(date.getUTCFullYear()).padStart(4, "0"),
-    String(date.getUTCMonth() + 1).padStart(2, "0"),
-    String(date.getUTCDate()).padStart(2, "0"),
-  ].join("-")
 }
 
 function parseNotionDate(value: string, endExclusive: boolean): Date {

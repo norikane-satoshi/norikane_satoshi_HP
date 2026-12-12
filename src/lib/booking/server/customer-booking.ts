@@ -6,6 +6,7 @@ import { normalizeBookingDateKeys } from "@/lib/booking/domain/form-schema"
 import {
   addDateKeyDays,
   formatMeetingSlot,
+  isJstAllDayInterval,
   isMeetingLength,
   isMeetingTitle,
   isOfferedMeetingSlot,
@@ -40,7 +41,6 @@ const CANCELLING_STATUS = "PENDING_GCAL_DELETE"
 // A cancelled booking is gone from the owner's schedule as well, so the customer no longer sees it either.
 const HIDDEN_STATUSES = new Set(["CANCELLED", CANCELLING_STATUS])
 const CONFIRMED_TASK_TYPE = "本予約"
-const DAY_MS = 24 * 60 * 60 * 1000
 
 const bookingGroupSelect = {
   id: true,
@@ -135,12 +135,6 @@ function dateKeysBetween(start: string, endExclusive: string): string[] {
   return dates
 }
 
-function isJstWholeDays(slot: { start: string; end: string }): boolean {
-  const start = Date.parse(slot.start)
-  const end = Date.parse(slot.end)
-  return end > start && (end - start) % DAY_MS === 0 && Date.parse(`${jstDateKey(new Date(start))}T00:00:00+09:00`) === start
-}
-
 /** What was booked. A meeting carries its method in the calendar title it was created with. */
 export function bookingSchedule(group: BookingGroupRecord): BookingSchedule {
   const events = activeEvents(group)
@@ -153,7 +147,7 @@ export function bookingSchedule(group: BookingGroupRecord): BookingSchedule {
   const eventDates = events.filter((event) => event.dateOnly).flatMap((event) => dateKeysBetween(event.startValue, event.endValue))
   if (eventDates.length > 0) return { kind: "dates", dates: normalizeBookingDateKeys(eventDates) }
   // Chat bookings hold each requested day as a whole-day time slot.
-  if (slots.length > 0 && slots.every(isJstWholeDays)) {
+  if (slots.length > 0 && slots.every((slot) => isJstAllDayInterval(slot.start, slot.end))) {
     return {
       kind: "dates",
       dates: normalizeBookingDateKeys(slots.flatMap((slot) => dateKeysBetween(jstDateKey(new Date(slot.start)), jstDateKey(new Date(slot.end))))),

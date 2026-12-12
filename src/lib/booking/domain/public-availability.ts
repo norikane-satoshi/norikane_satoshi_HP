@@ -1,3 +1,5 @@
+import { addDateKeyDays, jstDateKey } from "./meeting"
+
 export const PUBLIC_AVAILABILITY_ROUTE = "/availability-calendar"
 
 export type PublicAvailabilityBusySlot = {
@@ -47,15 +49,6 @@ type PublicAvailabilityBlockDay = {
 
 const MONTH_PATTERN = /^\d{4}-\d{2}$/
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
-const JST_TIME_ZONE = "Asia/Tokyo"
-
-const tokyoDatePartsFormatter = new Intl.DateTimeFormat("en-US", {
-  timeZone: JST_TIME_ZONE,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-})
-
 function toDateKey(year: number, month: number, day: number): string {
   return [
     String(year).padStart(4, "0"),
@@ -71,11 +64,6 @@ function parseDateKey(dateKey: string): { year: number; month: number; day: numb
 
 function dateKeyFromUtcDate(date: Date): string {
   return toDateKey(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate())
-}
-
-function addDays(dateKey: string, days: number): string {
-  const { year, month, day } = parseDateKey(dateKey)
-  return dateKeyFromUtcDate(new Date(Date.UTC(year, month - 1, day + days)))
 }
 
 function addMonths(month: string, months: number): string {
@@ -94,77 +82,22 @@ function dayOfWeek(dateKey: string): number {
   return new Date(Date.UTC(year, month - 1, day)).getUTCDay()
 }
 
-function toTokyoDateKey(date = new Date()): string {
-  const parts = tokyoDatePartsFormatter.formatToParts(date)
-  const year = parts.find((part) => part.type === "year")?.value
-  const month = parts.find((part) => part.type === "month")?.value
-  const day = parts.find((part) => part.type === "day")?.value
-  if (!year || !month || !day) return dateKeyFromUtcDate(date)
-  return `${year}-${month}-${day}`
-}
-
 function normalizeMonth(month: string | null | undefined, now: Date): string {
   if (month && MONTH_PATTERN.test(month)) return month
-  return toTokyoDateKey(now).slice(0, 7)
+  return jstDateKey(now).slice(0, 7)
 }
 
-function hasTimePart(value: string): boolean {
-  return /T\d{2}:\d{2}/.test(value)
-}
-
-function isMidnightDateTime(value: string): boolean {
-  return /T00:00(?::00)?(?:\.000)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(value)
-}
-
-function isFullDayBusySlot(slot: PublicAvailabilityBusySlot): boolean {
-  if (!hasTimePart(slot.start) || !hasTimePart(slot.end)) return true
-
-  const start = new Date(slot.start)
-  const end = new Date(slot.end)
-  const durationMs = end.getTime() - start.getTime()
-
-  return isMidnightDateTime(slot.start) && isMidnightDateTime(slot.end) && durationMs >= 24 * 60 * 60 * 1000
-}
-
-function isTimedBusySlot(slot: PublicAvailabilityBusySlot): boolean {
-  const start = new Date(slot.start)
-  const end = new Date(slot.end)
-  return hasTimePart(slot.start) && hasTimePart(slot.end) && !isFullDayBusySlot(slot) && end.getTime() > start.getTime()
-}
-
-function dateKeysForTimedSlot(slot: PublicAvailabilityBusySlot): string[] {
-  if (!isTimedBusySlot(slot)) return []
-  const start = new Date(slot.start)
-  const end = new Date(new Date(slot.end).getTime() - 1)
-  const startKey = toTokyoDateKey(start)
-  const endKey = toTokyoDateKey(end)
-  const keys: string[] = []
-  for (let cursor = startKey; cursor <= endKey; cursor = addDays(cursor, 1)) {
-    keys.push(cursor)
-  }
-  return keys
-}
-
-function dateKeysForDateOnlySlot(slot: PublicAvailabilityBusySlot): string[] {
-  if (isTimedBusySlot(slot)) return []
-  if (hasTimePart(slot.start) || hasTimePart(slot.end)) {
-    if (!isFullDayBusySlot(slot)) return []
-  }
-
-  const startKey = hasTimePart(slot.start) ? toTokyoDateKey(new Date(slot.start)) : slot.start
-  const exclusiveEndKey = hasTimePart(slot.end) ? toTokyoDateKey(new Date(slot.end)) : slot.end
-  if (!DATE_PATTERN.test(startKey) || !DATE_PATTERN.test(exclusiveEndKey) || exclusiveEndKey <= startKey) return []
-
-  const keys: string[] = []
-  for (let cursor = startKey; cursor < exclusiveEndKey; cursor = addDays(cursor, 1)) {
-    keys.push(cursor)
-  }
-  return keys
-}
-
-// 時間指定の予定も、実施時間を持たない終日の押さえも、どちらもその日は埋まっている。
 function dateKeysForSlot(slot: PublicAvailabilityBusySlot): string[] {
-  return [...dateKeysForTimedSlot(slot), ...dateKeysForDateOnlySlot(slot)]
+  const instant = (value: string) => Date.parse(DATE_PATTERN.test(value) ? `${value}T00:00:00+09:00` : value)
+  const start = instant(slot.start)
+  const end = instant(slot.end)
+  if (!(start < end)) return []
+
+  // Both date-only and timed calendar intervals end exclusively.
+  const last = jstDateKey(new Date(end - 1))
+  const keys: string[] = []
+  for (let key = jstDateKey(new Date(start)); key <= last; key = addDateKeyDays(key, 1)) keys.push(key)
+  return keys
 }
 
 export function buildTentativeAvailabilityDateKeys(input: {
@@ -192,9 +125,9 @@ function monthLabel(month: string): string {
 function rangeForMonth(month: string): PublicAvailabilityMonth["range"] {
   const firstDateKey = `${month}-01`
   const lastDateKey = `${month}-${String(daysInMonth(month)).padStart(2, "0")}`
-  const gridStart = addDays(firstDateKey, -dayOfWeek(firstDateKey))
-  const gridEnd = addDays(lastDateKey, 6 - dayOfWeek(lastDateKey))
-  const afterGridEnd = addDays(gridEnd, 1)
+  const gridStart = addDateKeyDays(firstDateKey, -dayOfWeek(firstDateKey))
+  const gridEnd = addDateKeyDays(lastDateKey, 6 - dayOfWeek(lastDateKey))
+  const afterGridEnd = addDateKeyDays(gridEnd, 1)
 
   return {
     start: gridStart,
@@ -214,7 +147,7 @@ export function buildPublicAvailabilityMonth(input: {
 }): PublicAvailabilityMonth {
   const now = input.now ?? new Date()
   const month = normalizeMonth(input.month, now)
-  const todayDateKey = toTokyoDateKey(now)
+  const todayDateKey = jstDateKey(now)
   const range = rangeForMonth(month)
   const busyDateKeys = new Set<string>()
   const tentativeDateKeys = new Set(buildTentativeAvailabilityDateKeys(input))
@@ -225,7 +158,7 @@ export function buildPublicAvailabilityMonth(input: {
     }
   }
   const days: PublicAvailabilityDay[] = []
-  for (let cursor = range.start; cursor < range.end; cursor = addDays(cursor, 1)) {
+  for (let cursor = range.start; cursor < range.end; cursor = addDateKeyDays(cursor, 1)) {
     if (!DATE_PATTERN.test(cursor)) break
     const { day } = parseDateKey(cursor)
     const isBusy = busyDateKeys.has(cursor)
@@ -264,8 +197,8 @@ export function buildPublicAvailabilityBlockMarkers(
     if (!day || day.status === "available") continue
 
     const weekday = dayOfWeek(day.dateKey)
-    const previous = daysByDateKey.get(addDays(day.dateKey, -1))
-    const next = daysByDateKey.get(addDays(day.dateKey, 1))
+    const previous = daysByDateKey.get(addDateKeyDays(day.dateKey, -1))
+    const next = daysByDateKey.get(addDateKeyDays(day.dateKey, 1))
     const sameAsPrevious = weekday !== 0 && previous?.status === day.status
     const sameAsNext = weekday !== 6 && next?.status === day.status
 

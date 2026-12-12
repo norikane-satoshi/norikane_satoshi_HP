@@ -246,7 +246,7 @@ describe("findCandidateWindows", () => {
     expect(windows[0]?.label).toBe("2026-10-02 単日")
   })
 
-  it("keeps all-day date-only work rows available for tentative hold candidates", async () => {
+  it("blocks all-day work already classified as busy by the Notion reader", async () => {
     mocks.getNotionWorkScheduleBusyIntervals.mockResolvedValueOnce([
       {
         start: "2026-09-30T15:00:00.000Z",
@@ -261,8 +261,8 @@ describe("findCandidateWindows", () => {
       busyMode: "block",
     })
 
-    expect(calendar.candidates[0]?.label).toBe("2026-10-01 単日")
-    expect(calendar.busyDateKeys).not.toContain("2026-10-01")
+    expect(calendar.candidates[0]?.label).toBe("2026-10-02 単日")
+    expect(calendar.busyDateKeys).toContain("2026-10-01")
   })
 
   it("returns only public busy date keys for timed work rows", async () => {
