@@ -2,6 +2,7 @@ import { NextRequest } from "next/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
+  after: vi.fn(),
   auth: vi.fn(),
   hasClaimableChatBookings: vi.fn(),
   sendChatBookingClaimEmail: vi.fn(),
@@ -12,7 +13,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/auth", () => ({ auth: mocks.auth }))
 vi.mock("@/lib/booking/server/claim-chat-bookings", () => ({ hasClaimableChatBookings: mocks.hasClaimableChatBookings }))
 vi.mock("@/lib/booking/server/email", () => ({ sendChatBookingClaimEmail: mocks.sendChatBookingClaimEmail }))
-vi.mock("@/lib/auth/server/timing-safe", () => ({ randomDelay: async () => undefined }))
+vi.mock("next/server", async (original) => ({
+  ...await original<typeof import("next/server")>(),
+  after: mocks.after,
+}))
+
+async function finishResponse() {
+  expect(mocks.after).toHaveBeenCalledTimes(1)
+  await mocks.after.mock.calls[0]![0]()
+}
 vi.mock("@/lib/rate-limit/server", () => ({
   limitByIp: mocks.limitByIp,
   rateLimited: mocks.rateLimited,
@@ -46,6 +55,8 @@ describe("POST /api/booking/history/claim", () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ ok: true })
     expect(mocks.rateLimited).toHaveBeenCalledWith("chatClaimEmail", "id:client@example.com")
+    expect(mocks.hasClaimableChatBookings).not.toHaveBeenCalled()
+    await finishResponse()
     const { to, link } = mocks.sendChatBookingClaimEmail.mock.calls[0]![0] as { to: string; link: string }
     expect(to).toBe("client@example.com")
     expect(link.startsWith("https://norikane.studio/api/booking/history/claim/")).toBe(true)
@@ -57,7 +68,22 @@ describe("POST /api/booking/history/claim", () => {
     const response = await POST(request({ email: "nobody@example.com" }))
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ ok: true })
+    await finishResponse()
     expect(mocks.sendChatBookingClaimEmail).not.toHaveBeenCalled()
+  })
+
+  it("never derives a claim link from the request when the site URL is missing", async () => {
+    vi.stubEnv("AUTH_URL", undefined)
+    expect((await POST(request({ email: "client@example.com" }))).status).toBe(500)
+    expect(mocks.sendChatBookingClaimEmail).not.toHaveBeenCalled()
+  })
+
+  it("keeps delivery failure out of the response", async () => {
+    mocks.sendChatBookingClaimEmail.mockRejectedValueOnce(new Error("unavailable"))
+    const response = await POST(request({ email: "client@example.com" }))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    await finishResponse()
   })
 
   it("needs a signed-in account and a valid address", async () => {

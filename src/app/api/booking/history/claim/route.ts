@@ -1,10 +1,9 @@
-import { NextResponse, type NextRequest } from "next/server"
+import { after, NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
 import { auth } from "@/auth"
 import { enforceBodyLimit } from "@/lib/api/server/body-limit"
 import { respondInternalError } from "@/lib/api/server/error-response"
-import { randomDelay } from "@/lib/auth/server/timing-safe"
 import { createChatClaimToken } from "@/lib/booking/server/chat-claim-token"
 import { hasClaimableChatBookings } from "@/lib/booking/server/claim-chat-bookings"
 import { sendChatBookingClaimEmail } from "@/lib/booking/server/email"
@@ -16,11 +15,6 @@ export const dynamic = "force-dynamic"
 const claimRequestSchema = z.object({
   email: z.string().trim().email().max(254),
 })
-
-/** The site's own address, never the request's Host header, so a link can't be pointed elsewhere. */
-function siteBaseUrl(request: NextRequest): string {
-  return (process.env.AUTH_URL ?? request.nextUrl.origin).replace(/\/+$/, "")
-}
 
 /**
  * Mails a link to the address a signed-in customer used in the chat. The answer is the same whether or not
@@ -50,11 +44,18 @@ export async function POST(request: NextRequest) {
     const emailLimit = await rateLimited("chatClaimEmail", rateLimitEmailIdentifier(email))
     if (emailLimit.limited) return emailLimit.response
 
-    if (await hasClaimableChatBookings(email)) {
-      const token = createChatClaimToken({ userId, email })
-      await sendChatBookingClaimEmail({ to: email, link: `${siteBaseUrl(request)}/api/booking/history/claim/${token}` })
-    }
-    await randomDelay()
+    const site = process.env.AUTH_URL?.trim().replace(/\/+$/, "")
+    if (!site) throw new Error("AUTH_URL is not set")
+    // Lookup and delivery latency must not reveal which addresses have bookings.
+    after(async () => {
+      try {
+        if (!await hasClaimableChatBookings(email)) return
+        const token = createChatClaimToken({ userId, email })
+        await sendChatBookingClaimEmail({ to: email, link: `${site}/api/booking/history/claim/${token}` })
+      } catch {
+        console.error("[booking.history.claim] could not process claim email")
+      }
+    })
     return NextResponse.json({ ok: true })
   } catch (error) {
     return respondInternalError(error, "booking.history.claim.POST")

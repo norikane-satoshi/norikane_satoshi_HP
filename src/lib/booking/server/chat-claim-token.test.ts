@@ -12,7 +12,7 @@ describe("chat claim tokens", () => {
     const token = createChatClaimToken({ userId: "user_1", email: "client@example.com" }, now)
     expect(readChatClaimToken(token, now)).toEqual({ userId: "user_1", email: "client@example.com" })
     expect(readChatClaimToken(token, now + CHAT_CLAIM_TOKEN_TTL_MS - 1)).not.toBeNull()
-    expect(readChatClaimToken(token, now + CHAT_CLAIM_TOKEN_TTL_MS + 1)).toBeNull()
+    expect(readChatClaimToken(token, now + CHAT_CLAIM_TOKEN_TTL_MS)).toBeNull()
   })
 
   it("rejects a changed account, a changed signature, and another secret", () => {

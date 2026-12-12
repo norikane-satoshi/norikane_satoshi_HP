@@ -35,7 +35,7 @@ export function readChatClaimToken(token: string, now = Date.now()): ChatClaim |
   try {
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { u?: unknown; e?: unknown; x?: unknown }
     if (typeof data.u !== "string" || typeof data.e !== "string" || typeof data.x !== "number") return null
-    if (data.x < now) return null
+    if (data.x <= now) return null
     return { userId: data.u, email: data.e }
   } catch {
     return null
