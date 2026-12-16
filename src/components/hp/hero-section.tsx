@@ -27,8 +27,13 @@ const HERO_FADE_MS = 700
 const HERO_BUTTON_MS = 5000
 /** 次の場面は、見せる時刻より「ボタンの時間 + この時間」前に読み込みを始める（読み込みにかかる時間の見込み）。 */
 const HERO_LOAD_LEAD_MS = 1500
-/** 読み込んでからこの時間たっても再生が始まらない場面は飛ばす。回線や端末の制限で止まったままにしない。 */
+/**
+ * 読み込んでからこの時間たっても再生が始まらなければ、まず同じ場面を読み直し、それでもだめなら次の場面へ移る。
+ * 初回は YouTube 自体の読み込みで 8 秒を超えることがあるので、やり直すたびに待つ時間を倍にする
+ * （同じ間隔で読み直すと、遅い回線では毎回最初からになり、静止画のまま進まない）。
+ */
 const HERO_STALL_MS = 8000
+const HERO_STALL_MAX_MS = 60_000
 const HERO_CLIP_MS = HERO_CLIP_SECONDS * 1000
 
 /** 1 巡分の順番。優先の場面を並べた順に流し、そのあと作品カードの動画を混ぜて流す。 */
@@ -45,6 +50,7 @@ type Slot = {
   /** この時刻より前には見せない（前の場面が消え終わる時刻）。 */
   dueAt: number
   pending: HeroClip | null
+  stallTimer: number
 }
 
 /**
@@ -69,7 +75,10 @@ function useHeroReel() {
     if (!root || !hosts[0] || !hosts[1]) return
 
     let cancelled = false
-    let isActive = true
+    let isInView = true
+    // 裏のタブで開かれたときは再生されないので、表に出るまで始めない。
+    let isActive = document.visibilityState === "visible"
+    let hasRevealed = false
     let visible = -1
     let round = getHeroRound()
     let index = 0
@@ -80,6 +89,7 @@ function useHeroReel() {
       playingAt: null,
       dueAt: 0,
       pending: null,
+      stallTimer: 0,
     }))
     const timers = new Set<number>()
 
@@ -89,6 +99,7 @@ function useHeroReel() {
         callback()
       }, ms)
       timers.add(id)
+      return id
     }
     const clearTimers = () => {
       timers.forEach((id) => window.clearTimeout(id))
@@ -106,10 +117,19 @@ function useHeroReel() {
     const setSlotPlaying = (i: number, value: boolean) =>
       setPlaying((current) => (current[i] === value ? current : current.map((v, j) => (j === i ? value : v))))
 
-    const load = (i: number, clip: HeroClip) => {
+    const load = (i: number, clip: HeroClip, misses = 0) => {
       const slot = slots[i]
       slot.clip = clip
       slot.playingAt = null
+      window.clearTimeout(slot.stallTimer)
+      slot.stallTimer = later(() => {
+        if (slot.playingAt !== null || !isActive) return
+        if (!slot.isReady) {
+          callReadyPlayerMethod(slot.player, true, "destroy")
+          createPlayer(i)
+        }
+        load(i, slot.isReady && misses % 2 === 1 ? nextClip() : clip, misses + 1)
+      }, Math.min(HERO_STALL_MS * 2 ** misses, HERO_STALL_MAX_MS))
       if (!slot.isReady) {
         slot.pending = clip
         return
@@ -119,14 +139,12 @@ function useHeroReel() {
         startSeconds: Math.max(0, clip.startSeconds - HERO_BUTTON_MS / 1000),
         endSeconds: clip.startSeconds + HERO_CLIP_SECONDS + 2,
       })
-      later(() => {
-        if (slot.clip === clip && slot.playingAt === null && isActive) load(i, nextClip())
-      }, HERO_STALL_MS)
     }
 
     const reveal = (i: number) => {
       const other = 1 - i
       visible = i
+      hasRevealed = true
       setShown(i)
       setCaption(slots[i].clip)
       setAspect(slots[i].clip?.aspect ?? HERO_DEFAULT_ASPECT)
@@ -173,6 +191,8 @@ function useHeroReel() {
       clearTimers()
       if (!nextActive) {
         visible = -1
+        // まだ何も見せていなければ、戻ったときも最初の場面から始める。
+        if (!hasRevealed) index = 0
         setShown(null)
         // 戻ったときは次の場面の準備ができるまで静止画を見せる。
         setHasStarted(false)
@@ -186,36 +206,45 @@ function useHeroReel() {
       if (slots[0].player) start()
     }
 
+    const syncActive = () => setActive(isInView && document.visibilityState === "visible")
     const observer =
       "IntersectionObserver" in window
-        ? new IntersectionObserver(([entry]) => setActive(entry.isIntersecting), {
-            threshold: 0.1,
-          })
+        ? new IntersectionObserver(
+            (entries) => {
+              // 通知はまとめて届くことがあるので、最後の状態を使う。
+              isInView = entries[entries.length - 1].isIntersecting
+              syncActive()
+            },
+            { threshold: 0.1 },
+          )
         : null
     observer?.observe(root)
-    const handleVisibility = () => setActive(document.visibilityState === "visible")
-    document.addEventListener("visibilitychange", handleVisibility)
+    document.addEventListener("visibilitychange", syncActive)
+
+    const createPlayer = (i: number) => {
+      const slot = slots[i]
+      slot.isReady = false
+      slot.player = new window.YT!.Player(hosts[i]!, {
+        playerVars: getBackgroundPlayerVars(),
+        events: {
+          onReady: (event) => {
+            slot.isReady = true
+            callReadyPlayerMethod(event.target, true, "mute")
+            const pending = slot.pending
+            slot.pending = null
+            if (pending && isActive) load(i, pending)
+          },
+          onStateChange: (event) => handleStateChange(i, event.data, event.target),
+          onError: () => {
+            if (isActive && visible !== i) load(i, nextClip())
+          },
+        },
+      })
+    }
 
     loadYouTubeIframeApi().then(() => {
       if (cancelled || !window.YT) return
-      slots.forEach((slot, i) => {
-        slot.player = new window.YT!.Player(hosts[i]!, {
-          playerVars: getBackgroundPlayerVars(),
-          events: {
-            onReady: (event) => {
-              slot.isReady = true
-              callReadyPlayerMethod(event.target, true, "mute")
-              const pending = slot.pending
-              slot.pending = null
-              if (pending && isActive) load(i, pending)
-            },
-            onStateChange: (event) => handleStateChange(i, event.data, event.target),
-            onError: () => {
-              if (isActive && visible !== i) load(i, nextClip())
-            },
-          },
-        })
-      })
+      slots.forEach((_, i) => createPlayer(i))
       if (isActive) start()
     })
 
@@ -223,7 +252,7 @@ function useHeroReel() {
       cancelled = true
       clearTimers()
       observer?.disconnect()
-      document.removeEventListener("visibilitychange", handleVisibility)
+      document.removeEventListener("visibilitychange", syncActive)
       slots.forEach((slot) => callReadyPlayerMethod(slot.player, slot.isReady, "destroy"))
     }
     // hostRefs は毎回作り直されるが、指す要素は変わらない。

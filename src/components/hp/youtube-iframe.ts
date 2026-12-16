@@ -96,11 +96,19 @@ export function loadYouTubeIframeApi() {
       resolve()
     }
 
-    if (!document.querySelector(`script[src="${YOUTUBE_ORIGIN}/iframe_api"]`)) {
+    // 通信の途切れで読み込めなかったときは、間隔を倍にしながら読み直す。
+    const appendScript = (retryMs: number) => {
       const script = document.createElement("script")
       script.src = `${YOUTUBE_ORIGIN}/iframe_api`
       script.async = true
+      script.onerror = () => {
+        script.remove()
+        window.setTimeout(() => appendScript(retryMs * 2), retryMs)
+      }
       document.head.appendChild(script)
+    }
+    if (!document.querySelector(`script[src="${YOUTUBE_ORIGIN}/iframe_api"]`)) {
+      appendScript(2000)
     }
   })
 
