@@ -9,6 +9,7 @@ import TermsPage, { metadata as termsMetadata } from '@/app/(ja)/terms/page'
 import { getPublishedNoteBySlug } from '@/lib/notion/server/fetch-note'
 import { extractNoteExcerpt } from '@/lib/notes/domain/excerpt'
 import { BIOGRAPHY_CHAPTERS } from '@/components/hp/biography-data'
+import { FEATURED_PLAYLIST_WORKS } from '@/components/hp/featured-works-data'
 import { SITE_BRAND_NAME_EN, SITE_COMPANY_NAME, SITE_TAGLINE, SITE_TITLE } from '@/lib/site-brand'
 import { AUTO_TRANSLATION_NOTICE, LEGAL_NOTICE, ORIGINAL_LINK_LABEL, TRANSLATION_GENERATION_ENABLED } from './instructions'
 import sourceFiles from './source.generated.json'
@@ -86,6 +87,8 @@ export const getSourceDocument = cache(async (path: string) => {
     if (relevant) strings.forEach((text) => segments.add(text))
   }
   if (path === '/') {
+    // CM and MV are Japanese abbreviations without Japanese characters, so the source scan does not pick them up.
+    for (const work of FEATURED_PLAYLIST_WORKS) segments.add(work.title)
     for (const chapter of BIOGRAPHY_CHAPTERS) for (const block of chapter.body) {
       if (block.type === 'paragraph') collectTree(<p>{block.parts.map((part, i) => typeof part === 'string' ? part : <a key={i} href={part.href}>{part.text}</a>)}</p>, segments)
     }

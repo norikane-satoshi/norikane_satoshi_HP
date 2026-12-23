@@ -34,7 +34,7 @@ describe("published article labels", () => {
   it("renders identical labels in the real home cards and article headers", async () => {
     vi.mocked(listPublishedNotes).mockResolvedValue(notes)
     const home = render(await HomePage())
-    const labels = ["Note 02", "Column 01", "Note 01"]
+    const labels = ["ノート 2", "コラム 1", "ノート 1"]
     for (const [index, note] of notes.entries()) {
       vi.mocked(getPublishedNoteBySlug).mockResolvedValue({ ...note, blocks: [] })
       const page = render(await NotePage({ params: Promise.resolve({ slug: note.slug }) }))

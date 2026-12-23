@@ -125,10 +125,17 @@ function ProfileSection() {
               <p className="hp-body text-[0.9375rem] tracking-[0.06em] text-hp-muted">
                 {profile.title}
               </p>
+              <p className="hp-body text-[0.9375rem] tracking-[0.06em] text-hp-muted">
+                {profile.affiliation}
+              </p>
             </div>
-            <p className="font-[var(--font-inter)] text-xs leading-loose tracking-[0.12em] text-hp-muted">
-              {profile.tools.join(" · ")}
-            </p>
+            <ul className="flex flex-wrap gap-x-5 font-[var(--font-inter)] text-xs leading-loose tracking-[0.12em] text-hp-muted">
+              {profile.tools.map((tool) => (
+                <li key={tool} className="whitespace-nowrap">
+                  {tool}
+                </li>
+              ))}
+            </ul>
             <div className="flex flex-wrap items-center gap-3">
               {profile.socialLinks.map(({ label, href }) => {
                 const Icon = socialIcons[label]

@@ -87,7 +87,7 @@ describe("HomePage", () => {
     }
     const undated = container.querySelector('[data-hp-note-card][href="/notes/undated"]')
     expect(undated).toHaveTextContent("Undated note")
-    expect(undated).toHaveTextContent("Note 02")
+    expect(undated).toHaveTextContent("ノート 2")
     expect(undated?.querySelector("time")).toBeNull()
   })
 
@@ -121,6 +121,10 @@ describe("HomePage", () => {
       expect(within(profile).getByText(item.detail)).toBeInTheDocument()
     }
     expect(within(profile).getByText(hpPublicContent.profile.title)).toBeInTheDocument()
+    expect(within(profile).getByText(hpPublicContent.profile.affiliation)).toBeInTheDocument()
+    for (const tool of hpPublicContent.profile.tools) {
+      expect(within(profile).getByText(tool)).toBeInTheDocument()
+    }
     for (const { label, href } of hpPublicContent.profile.socialLinks) {
       const badge = within(profile).getByRole("link", { name: label })
       expect(badge).toHaveAttribute("href", href)

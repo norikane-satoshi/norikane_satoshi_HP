@@ -56,7 +56,7 @@ export const FEATURED_WORKS: FeaturedWork[] = [
       "https://www.web.nhk/tv/an/kaseinojoo/pl/series-tep-54KJPL1QGM",
     links: [
       {
-        label: "公式ホームページ",
+        label: "公式HP",
         url: "https://www.web.nhk/tv/an/kaseinojoo/pl/series-tep-54KJPL1QGM",
       },
     ],

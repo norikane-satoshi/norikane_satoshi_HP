@@ -73,7 +73,7 @@ function UnpublishedNotePage() {
         <NotesBackLink label="公開中のノート一覧に戻る" />
         <article className="hp-note-article">
           <header className="hp-note-header">
-            <p className="hp-eyebrow">Note</p>
+            <p className="hp-eyebrow">ノート</p>
             <h1 className="hp-note-title mt-4 text-hp">このノートは現在公開していません</h1>
           </header>
           <p className="mx-auto mt-8 max-w-[46rem] text-sm leading-relaxed text-hp-muted md:text-base">

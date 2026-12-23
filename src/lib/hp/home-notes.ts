@@ -38,8 +38,8 @@ export function getNoteLabel(slug: string, notes: readonly NoteSummary[]): strin
     .filter((note) => (NOTE_SETTINGS[note.slug]?.kind ?? "note") === kind)
     .sort((a, b) => a.createdTime.localeCompare(b.createdTime) || a.slug.localeCompare(b.slug))
   const index = sameKind.findIndex((note) => note.slug === slug)
-  const prefix = kind === "column" ? "Column" : "Note"
-  return index < 0 ? prefix : `${prefix} ${String(index + 1).padStart(2, "0")}`
+  const prefix = kind === "column" ? "コラム" : "ノート"
+  return index < 0 ? prefix : `${prefix} ${index + 1}`
 }
 
 /** サイト外に掲載した記事。ノート欄に Notion のノートと並べて出す。 */

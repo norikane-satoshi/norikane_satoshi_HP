@@ -26,7 +26,7 @@ describe("featured works data", () => {
           "https://www.web.nhk/tv/an/kaseinojoo/pl/series-tep-54KJPL1QGM",
         links: [
           {
-            label: "公式ホームページ",
+            label: "公式HP",
             url: "https://www.web.nhk/tv/an/kaseinojoo/pl/series-tep-54KJPL1QGM",
           },
         ],
@@ -96,7 +96,7 @@ describe("featured works data", () => {
       }),
     ])
     expect(FEATURED_WORKS[0]?.links.map((link) => link.label)).toEqual([
-      "公式ホームページ",
+      "公式HP",
     ])
     expect(FEATURED_WORKS[0]?.links.map((link) => link.label)).not.toEqual(
       expect.arrayContaining(["YouTube", "ショット集1", "2", "3"]),
