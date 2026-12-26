@@ -10,7 +10,7 @@ import { getPublishedNoteBySlug } from '@/lib/notion/server/fetch-note'
 import { extractNoteExcerpt } from '@/lib/notes/domain/excerpt'
 import { BIOGRAPHY_CHAPTERS } from '@/components/hp/biography-data'
 import { FEATURED_PLAYLIST_WORKS } from '@/components/hp/featured-works-data'
-import { SITE_BRAND_NAME_EN, SITE_COMPANY_NAME, SITE_TAGLINE, SITE_TITLE } from '@/lib/site-brand'
+import { SITE_BRAND_NAME_EN, SITE_COMPANY_NAME, SITE_TAGLINE, SITE_TITLE, SITE_URL } from '@/lib/site-brand'
 import { AUTO_TRANSLATION_NOTICE, LEGAL_NOTICE, ORIGINAL_LINK_LABEL, TRANSLATION_GENERATION_ENABLED } from './instructions'
 import sourceFiles from './source.generated.json'
 import { collectTree, translateTree, type Dictionary } from './tree'
@@ -35,7 +35,10 @@ function jsonText(data: unknown, output: Set<string>, dictionary?: Dictionary, l
   if (typeof data === 'string') {
     if (jsonTextKeys.has(key)) { output.add(data); return dictionary?.[data] ?? data }
     if (key === 'inLanguage' && locale) return locale
-    if (['url', 'mainEntityOfPage'].includes(key) && locale) return localizeHref(data, locale)
+    if (['url', 'mainEntityOfPage'].includes(key) && locale) {
+      const href = localizeHref(data, locale)
+      return href.startsWith('/') ? SITE_URL + href : href
+    }
     return data
   }
   if (Array.isArray(data)) return data.map((value) => jsonText(value, output, dictionary, locale, key))

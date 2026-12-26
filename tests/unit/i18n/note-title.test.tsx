@@ -9,7 +9,15 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/app/(ja)/page', () => ({ default: () => null }))
 vi.mock('@/app/(ja)/privacy/page', () => ({ default: () => null }))
 vi.mock('@/app/(ja)/terms/page', () => ({ default: () => null }))
-vi.mock('@/app/(ja)/notes/[slug]/page', () => ({ default: () => <h1>ノートの見出し</h1> }))
+vi.mock('@/app/(ja)/notes/[slug]/page', async () => {
+  const { JsonLd, buildNoteJsonLd } = await import('@/lib/hp/structured-data')
+  return { default: async ({ params }: { params: Promise<{ slug: string }> }) => {
+    const { slug } = await params
+    return slug === 'json-ld'
+      ? <JsonLd data={buildNoteJsonLd({ slug, title: 'ノートの見出し', description: '抜粋', lastEditedTime: '2026-10-10T07:33:00.000Z' })} />
+      : <h1>ノートの見出し</h1>
+  } }
+})
 vi.mock('@/lib/notion/server/fetch-note', () => ({
   getPublishedNoteBySlug: async () => ({ title: 'ノートの見出し', blocks: [] }),
 }))
@@ -46,4 +54,18 @@ it('uses the displayed Japanese heading while an unpublished translation is inco
 
   expect(renderToStaticMarkup(document?.tree)).toBe('<h1>ノートの見出し</h1>')
   expect(document?.title).toBe(`ノートの見出し | ${SITE_BRAND_NAME_EN}`)
+})
+
+it('gives structured data the absolute URL of the localized note', async () => {
+  vi.mocked(readTranslation).mockResolvedValue({ ready: true, missing: [], dictionary: { 'ノートの見出し': 'Translated heading' } })
+
+  const document = await getLocalizedDocument('en', '/notes/json-ld')
+  const data = JSON.parse(renderToStaticMarkup(document?.tree).replace(/<[^>]+>/g, ''))
+
+  expect(data).toMatchObject({
+    headline: 'Translated heading',
+    url: 'https://norikane.studio/en/notes/json-ld',
+    mainEntityOfPage: 'https://norikane.studio/en/notes/json-ld',
+    author: { url: 'https://norikane.studio' },
+  })
 })
