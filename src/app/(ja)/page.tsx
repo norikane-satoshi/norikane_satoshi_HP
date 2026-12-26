@@ -16,10 +16,14 @@ import { hpPublicContent } from "@/lib/hp/public-content"
 import { buildSiteJsonLd, JsonLd } from "@/lib/hp/structured-data"
 import { listPublishedNotes } from "@/lib/notion/server/fetch-note"
 import { languageAlternates } from "@/lib/i18n/locales"
+import { SITE_DESCRIPTION } from "@/lib/site-brand"
 
 export const revalidate = 3600
 
 export const metadata: Metadata = {
+  description: SITE_DESCRIPTION,
+  // Bing Webmaster Tools の所有確認。外すと登録が無効になる。
+  verification: { other: { "msvalidate.01": "2CBE62452361378DEAAD894E0906D4C5" } },
   alternates: { canonical: "/", languages: languageAlternates('/') },
 }
 

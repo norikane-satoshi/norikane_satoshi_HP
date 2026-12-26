@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { generateMetadata } from '@/app/i18n/[locale]/[[...path]]/page'
 import { getLocalizedDocument } from '@/lib/i18n/documents'
 import { readTranslation } from '@/lib/i18n/service'
-import { SITE_BRAND_NAME_EN } from '@/lib/site-brand'
+import { SITE_BRAND_NAME_EN, SITE_DESCRIPTION, SITE_TAGLINE } from '@/lib/site-brand'
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/app/(ja)/page', () => ({ default: () => null }))
@@ -68,4 +68,12 @@ it('gives structured data the absolute URL of the localized note', async () => {
     mainEntityOfPage: 'https://norikane.studio/en/notes/json-ld',
     author: { url: 'https://norikane.studio' },
   })
+})
+
+it('uses the search description for the localized home page and keeps the tagline on share cards', async () => {
+  vi.mocked(readTranslation).mockResolvedValue({ ready: true, missing: [], dictionary: { [SITE_DESCRIPTION]: 'Search text', [SITE_TAGLINE]: 'Tagline' } })
+
+  const metadata = await generateMetadata({ params: Promise.resolve({ locale: 'en' }) })
+
+  expect(metadata).toMatchObject({ description: 'Search text', openGraph: { description: 'Tagline' }, twitter: { description: 'Tagline' } })
 })

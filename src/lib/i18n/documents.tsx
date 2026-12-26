@@ -10,7 +10,7 @@ import { getPublishedNoteBySlug } from '@/lib/notion/server/fetch-note'
 import { extractNoteExcerpt } from '@/lib/notes/domain/excerpt'
 import { BIOGRAPHY_CHAPTERS } from '@/components/hp/biography-data'
 import { FEATURED_PLAYLIST_WORKS } from '@/components/hp/featured-works-data'
-import { SITE_BRAND_NAME_EN, SITE_COMPANY_NAME, SITE_TAGLINE, SITE_TITLE, SITE_URL } from '@/lib/site-brand'
+import { SITE_BRAND_NAME_EN, SITE_COMPANY_NAME, SITE_DESCRIPTION, SITE_TAGLINE, SITE_TITLE, SITE_URL } from '@/lib/site-brand'
 import { AUTO_TRANSLATION_NOTICE, LEGAL_NOTICE, ORIGINAL_LINK_LABEL, TRANSLATION_GENERATION_ENABLED } from './instructions'
 import sourceFiles from './source.generated.json'
 import { collectTree, translateTree, type Dictionary } from './tree'
@@ -63,7 +63,7 @@ export const getSourceDocument = cache(async (path: string) => {
   if (!isPublicPath(path)) notFound()
   let tree: ReactNode
   let title = SITE_TITLE
-  let description = SITE_TAGLINE
+  let description = SITE_DESCRIPTION
   let noteText = ''
   if (path === '/') tree = await HomePage()
   else if (path === '/privacy' || path === '/terms') {
@@ -90,6 +90,7 @@ export const getSourceDocument = cache(async (path: string) => {
     if (relevant) strings.forEach((text) => segments.add(text))
   }
   if (path === '/') {
+    segments.add(SITE_TAGLINE)
     // CM and MV are Japanese abbreviations without Japanese characters, so the source scan does not pick them up.
     for (const work of FEATURED_PLAYLIST_WORKS) segments.add(work.title)
     for (const chapter of BIOGRAPHY_CHAPTERS) for (const block of chapter.body) {

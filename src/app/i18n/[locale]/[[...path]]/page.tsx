@@ -4,7 +4,7 @@ import { getLocalizedDocument } from '@/lib/i18n/documents'
 import { isLocale, isPublicPath, languageAlternates, localizedPath } from '@/lib/i18n/locales'
 import { AUTO_TRANSLATION_NOTICE, LEGAL_NOTICE, ORIGINAL_LINK_LABEL } from '@/lib/i18n/instructions'
 import { OriginalLink, TranslationProvider } from '@/lib/i18n/client'
-import { SITE_URL } from '@/lib/site-brand'
+import { SITE_TAGLINE, SITE_URL } from '@/lib/site-brand'
 
 export const revalidate = 60
 // Redis uses no-store fetches; they must not opt this ISR route into dynamic rendering.
@@ -25,12 +25,13 @@ async function documentFor({ params }: Props) {
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const { locale, path, document } = await documentFor(props)
   const url = new URL(localizedPath(path, locale), SITE_URL).href
+  const shareDescription = path === '/' ? document.dictionary[SITE_TAGLINE] ?? SITE_TAGLINE : document.description
   return {
     title: { absolute: document.title }, description: document.description,
     alternates: { canonical: url, languages: languageAlternates(path) },
     robots: document.ready ? { index: true, follow: true } : { index: false, follow: true },
-    openGraph: { title: document.title, description: document.description, url, locale: locale.replace('-', '_') },
-    twitter: { title: document.title, description: document.description },
+    openGraph: { title: document.title, description: shareDescription, url, locale: locale.replace('-', '_') },
+    twitter: { title: document.title, description: shareDescription },
   }
 }
 
