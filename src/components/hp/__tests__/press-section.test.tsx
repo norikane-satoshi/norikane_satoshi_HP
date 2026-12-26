@@ -37,6 +37,18 @@ describe("PressDialog", () => {
     expect(dialog.parentElement).toHaveStyle({ zIndex: String(HP_MODAL_OVERLAY_Z_INDEX) })
   })
 
+  it("keeps the closed list in the page as hidden markup, and only once when open", () => {
+    const { container } = render(<PressDialog />)
+    const items = PRESS_CATEGORIES.flatMap((category) => category.items)
+    for (const item of items) {
+      expect(within(container).getByText(item.title)).not.toBeVisible()
+      expect(within(container).getByText(item.description)).not.toBeVisible()
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "登壇・掲載" }))
+    expect(document.querySelectorAll("[data-press-item]")).toHaveLength(items.length)
+  })
+
   it("closes with Escape and backdrop click", () => {
     const dialog = openDialog()
     fireEvent.keyDown(document, { key: "Escape" })

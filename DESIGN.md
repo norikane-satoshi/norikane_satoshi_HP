@@ -60,7 +60,9 @@ The site is Japanese-first:
 
 The home page is one page with anchored sections: Hero, `/#works` (作品), `/#philosophy` (ノート), `/#profile`.
 `/#press` opens the Talks & Press modal; it is not a section. Keep the page short: long lists open in a modal
-(Talks & Press, the biography).
+(Talks & Press, the biography). Search engines and AI readers do not press buttons, so the Talks & Press list stays in
+the page as `hidden` markup while closed, and playlist cards list their videos in `sr-only`. The biography is left out
+because it holds personal details.
 
 Individual pages: note articles (`/notes/<slug>`), booking (`/booking`, history, settings, edit), LINE booking
 (`/line/booking`), login, signup, privacy, terms, and the public availability calendar (`/availability-calendar`).

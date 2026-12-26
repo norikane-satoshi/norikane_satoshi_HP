@@ -230,6 +230,12 @@ export function PressDialog() {
         <TalksPressIcon className="h-5 w-5 shrink-0" />
         <span className="hp-latin-italic ml-1.5 text-[1.0625rem]">Talks &amp; Press</span>
       </button>
+      {/* 検索エンジンや AI はボタンを押さないので、閉じている間も一覧をページに置いておく。 */}
+      {open ? null : (
+        <div hidden>
+          <PressList />
+        </div>
+      )}
       {dialog}
     </>
   )

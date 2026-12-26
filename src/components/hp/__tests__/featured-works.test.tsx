@@ -333,6 +333,21 @@ describe("FeaturedWorks", () => {
     expect(screen.queryByText("ライブ映像作品多数")).not.toBeInTheDocument()
   })
 
+  it("names every work in a heading and lists playlist videos once for readers", () => {
+    const { container } = render(<FeaturedWorks />)
+    const primary = within(getPrimarySegment(container))
+
+    for (const work of [...FEATURED_WORKS, ...FEATURED_PLAYLIST_WORKS]) {
+      expect(primary.getByRole("heading", { level: 3, name: work.title })).toBeInTheDocument()
+    }
+    for (const work of FEATURED_PLAYLIST_WORKS) {
+      for (const video of work.videos) {
+        expect(screen.getAllByText(video.title)).toHaveLength(1)
+        expect(primary.getByText(video.title).closest("ul")).toHaveClass("sr-only")
+      }
+    }
+  })
+
   it("opens video previews in a body portal modal and restores focus", () => {
 
     render(<FeaturedWorks />)

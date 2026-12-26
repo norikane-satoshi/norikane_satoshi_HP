@@ -60,6 +60,10 @@ const INITIAL_THUMBNAIL_SELECTION: YouTubeThumbnailVariantSelection = {
   lastOrder: [],
 }
 
+/** 見出し要素の既定の改行（単語単位・行長の均等化）を打ち消し、段落と同じ折り返しにする。 */
+const WORK_TITLE_CLASS =
+  "text-[clamp(1.0625rem,1.35vw,1.25rem)] font-medium leading-relaxed tracking-[0.04em] text-hp break-normal [line-break:strict] [overflow-wrap:break-word] [text-wrap:wrap]"
+
 const focusableSelector = [
   "a[href]",
   "button:not([disabled])",
@@ -1373,9 +1377,7 @@ function FeaturedWorkCard({
           </PreviewFrame>
         )}
         <div className="featured-work-card-meta mt-5 flex flex-col gap-1">
-          <p className="text-[clamp(1.0625rem,1.35vw,1.25rem)] font-medium leading-relaxed tracking-[0.04em] text-hp">
-            {work.title}
-          </p>
+          <h3 className={WORK_TITLE_CLASS}>{work.title}</h3>
           <div className="flex flex-wrap items-center gap-x-5 text-[0.8125rem] tracking-[0.08em] text-hp-muted">
             <p>{work.client}</p>
             <WorkLinks
@@ -1724,12 +1726,18 @@ function PlaylistWorkCard({
           />
         </PreviewFrame>
         <div className="featured-work-card-meta mt-5 flex flex-col gap-1">
-          <p className="text-[clamp(1.0625rem,1.35vw,1.25rem)] font-medium leading-relaxed tracking-[0.04em] text-hp">
-            {work.title}
-          </p>
+          <h3 className={WORK_TITLE_CLASS}>{work.title}</h3>
           {work.client ? (
             <p className="text-[0.8125rem] leading-[2.75rem] tracking-[0.08em] text-hp-muted">{work.client}</p>
           ) : null}
+          {/* 動画はランダムに流れて画面に題名が出ないので、読み上げと検索のために収録作品を並べておく。 */}
+          {clone ? null : (
+            <ul className="sr-only">
+              {work.videos.map((video) => (
+                <li key={video.videoId}>{video.title}</li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
     </div>
