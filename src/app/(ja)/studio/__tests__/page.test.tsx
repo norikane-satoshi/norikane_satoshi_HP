@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it } from "vitest"
 import StudioPage from "@/app/(ja)/studio/page"
 
-const PHOTO_FILES = ["room", "client-view", "window-side", "desk", "room-window", "coffee"]
+const PHOTO_FILES = ["room", "client-view", "sofa", "desk", "room-window", "coffee"]
 
 describe("StudioPage", () => {
   afterEach(() => {
