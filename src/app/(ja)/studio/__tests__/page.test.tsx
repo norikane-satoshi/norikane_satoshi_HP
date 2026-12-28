@@ -24,8 +24,15 @@ describe("StudioPage", () => {
     ])
     expect(rows[0]).toHaveTextContent("コーヒーでおもてなしします")
     expect(rows[0]).toHaveTextContent("ベランダで喫煙も可能です")
-    expect(rows[1]).toHaveTextContent("Sony BVM-HX3110")
-    expect(rows[1]).toHaveTextContent("Sony BRAVIA 8 II")
+    for (const [name, href] of [
+      ["Sony BVM-HX3110", "https://www.sony.jp/pro-monitor/products/BVM-HX3110/"],
+      ["Sony BRAVIA 8 II", "https://www.sony.jp/bravia/products/K-XR80M2/"],
+    ]) {
+      const link = within(rows[1]).getByRole("link", { name })
+      expect(link).toHaveAttribute("href", href)
+      expect(link).toHaveAttribute("target", "_blank")
+      expect(link).toHaveAttribute("rel", "noopener noreferrer")
+    }
   })
 
   it("shows the six photos and every file exists", () => {

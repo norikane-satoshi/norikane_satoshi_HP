@@ -12,11 +12,21 @@ export const metadata: Metadata = {
 }
 
 /** 設置済みのものだけを書く。 */
-const EQUIPMENT = [
-  { label: "マスターモニター", value: "Sony BVM-HX3110（30.5型）" },
-  { label: "民生モニター", value: "Sony BRAVIA 8 II（55型）" },
-  { label: "ソフトウェア", value: "DaVinci Resolve Studio" },
-] as const
+const EQUIPMENT: { label: string; name: string; size?: string; href?: string }[] = [
+  {
+    label: "マスターモニター",
+    name: "Sony BVM-HX3110",
+    size: "（30.5型）",
+    href: "https://www.sony.jp/pro-monitor/products/BVM-HX3110/",
+  },
+  {
+    label: "民生モニター",
+    name: "Sony BRAVIA 8 II",
+    size: "（55型）",
+    href: "https://www.sony.jp/bravia/products/K-XR80M2/",
+  },
+  { label: "ソフトウェア", name: "DaVinci Resolve Studio" },
+]
 
 /** すべて 2400×1600。 */
 const PHOTOS: StudioPhoto[] = [
@@ -56,10 +66,19 @@ export default function StudioPage() {
         </StudioRow>
         <StudioRow title="Equipment">
           <dl className="grid gap-x-8 gap-y-4 md:grid-cols-[max-content_minmax(0,1fr)] md:gap-y-2">
-            {EQUIPMENT.map(({ label, value }) => (
+            {EQUIPMENT.map(({ label, name, size, href }) => (
               <div key={label} className="md:contents">
                 <dt className="text-hp-muted">{label}</dt>
-                <dd>{value}</dd>
+                <dd>
+                  {href ? (
+                    <a href={href} target="_blank" rel="noopener noreferrer" className="hp-text-link">
+                      {name}
+                    </a>
+                  ) : (
+                    name
+                  )}
+                  {size}
+                </dd>
               </div>
             ))}
           </dl>
