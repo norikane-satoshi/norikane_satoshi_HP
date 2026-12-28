@@ -79,7 +79,7 @@ describe("PressDialog", () => {
       "メディア掲載・事例紹介",
       "紹介動画制作",
     ])
-    expect(PRESS_CATEGORIES.flatMap((category) => category.items)).toHaveLength(12)
+    expect(PRESS_CATEGORIES.flatMap((category) => category.items)).toHaveLength(13)
 
     for (const category of PRESS_CATEGORIES) {
       const section = within(dialog).getByRole("region", { name: category.title })
@@ -114,7 +114,7 @@ describe("PressDialog", () => {
 
     render(<PressDialog today="2027-01-29" />)
     fireEvent.click(screen.getByRole("button", { name: "登壇・掲載" }))
-    expect(document.querySelectorAll("[data-press-item]")).toHaveLength(11)
+    expect(document.querySelectorAll("[data-press-item]")).toHaveLength(12)
   })
 
   it("switches the JST date at midnight in Tokyo", () => {

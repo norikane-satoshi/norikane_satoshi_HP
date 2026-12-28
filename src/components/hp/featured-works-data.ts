@@ -143,6 +143,7 @@ export const LIVE_REEL_VIDEOS: readonly FeaturedPlaylistVideo[] = [
   { videoId: "wkbmPAATsJI", title: "EXILE「Gorgeous」", hero: { startSeconds: 150, aspect: 2.35 } },
   { videoId: "7yXzwJUuXnI", title: "志麻 SHIMA LIVE TOUR 2026 Alice", hero: { startSeconds: 136 } },
   { videoId: "I2K5UtUIHD0", title: "EXILE ATSUSHI「Heart to Heart Part 2」", hero: { startSeconds: 161, aspect: 2.23 } },
+  { videoId: "DK0-Du9T_A0", title: "EXILE THE SECOND LIVE TOUR 2026 “PERFECT YEAR BEST ～Born To Be Wild～”", hero: { startSeconds: 144 } },
 ]
 
 export const LIVE_REEL_VIDEO_IDS = LIVE_REEL_VIDEOS.map((video) => video.videoId)
