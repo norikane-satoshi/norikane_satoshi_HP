@@ -5,12 +5,7 @@ import { createPortal } from "react-dom"
 import { ArrowUpRight, X } from "lucide-react"
 import { HP_MODAL_OVERLAY_Z_INDEX } from "@/components/hp/modal-layer"
 import { getPressCategories, type PressItem, type PressLink } from "@/components/hp/press-data"
-
-const focusableSelector = [
-  "a[href]",
-  "button:not([disabled])",
-  "[tabindex]:not([tabindex='-1'])",
-].join(",")
+import { useModal } from "@/components/hp/use-modal"
 
 /** 登壇（マイク）と掲載（紙面）を並べたアイコン。lucide と同じ線の太さで描く。 */
 function TalksPressIcon({ className }: { className?: string }) {
@@ -129,52 +124,16 @@ export function PressDialog({ today }: { today: string }) {
     return () => window.removeEventListener("hashchange", openFromHash)
   }, [])
 
+  useModal(open, close, { dialogRef, triggerRef, closeButtonRef })
+
   useEffect(() => {
     if (!open) return
-
-    const previousOverflow = document.body.style.overflow
-    const previousActiveElement =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const triggerElement = triggerRef.current
-    document.body.style.overflow = "hidden"
-    closeButtonRef.current?.focus()
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault()
-        close()
-        return
-      }
-      if (event.key !== "Tab" || !dialogRef.current) return
-
-      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(focusableSelector))
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (!first || !last) {
-        event.preventDefault()
-      } else if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-
-    document.addEventListener("keydown", handleKeyDown)
     return () => {
-      document.body.style.overflow = previousOverflow
-      document.removeEventListener("keydown", handleKeyDown)
       if (window.location.hash === "#press") {
         history.replaceState(null, "", window.location.pathname + window.location.search)
       }
-      if (previousActiveElement?.isConnected) {
-        previousActiveElement.focus()
-      } else {
-        triggerElement?.focus()
-      }
     }
-  }, [close, open])
+  }, [open])
 
   const dialog =
     open && typeof document !== "undefined"

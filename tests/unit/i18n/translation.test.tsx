@@ -50,6 +50,7 @@ describe('public translation boundaries', () => {
     expect(preferredLanguage('zh-CN')).toBe('zh-Hans')
     expect(preferredLanguage('ja;q=0,fr')).toBe('fr')
     expect(languageAlternates('/privacy').fr).toBe('https://norikane.studio/fr/privacy')
+    expect(localizeHref('/studio', 'en')).toBe('/en/studio')
   })
   it('limits simultaneous documents across languages to one provider job', async () => {
     const store = new MemoryStore()

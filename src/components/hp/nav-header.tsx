@@ -10,13 +10,14 @@ import { PUBLIC_AVAILABILITY_ROUTE } from "@/lib/booking/domain/public-availabil
 import { isLocale } from "@/lib/i18n/locales"
 import { SITE_BRAND_NAME } from "@/lib/site-brand"
 
-type SectionId = "home" | "works" | "philosophy" | "profile" | "schedule"
+type SectionId = "home" | "works" | "philosophy" | "profile" | "studio" | "schedule"
 type NavItem = { href: string; label: string; sectionId: SectionId }
 
 const baseNavItems: NavItem[] = [
   { href: "/#works", label: "作品", sectionId: "works" },
   { href: "/#philosophy", label: "ノート", sectionId: "philosophy" },
   { href: "/#profile", label: "プロフィール", sectionId: "profile" },
+  { href: "/studio", label: "スタジオ", sectionId: "studio" },
 ]
 
 const bookingNavItem: NavItem = {
@@ -48,6 +49,10 @@ export function NavHeader() {
     const updateActiveSection = () => {
       if (pathname.startsWith("/notes")) {
         setActiveSection("philosophy")
+        return
+      }
+      if (pathname === "/studio") {
+        setActiveSection("studio")
         return
       }
       if (pathname !== "/") {

@@ -7,8 +7,8 @@ import { SITE_BRAND_NAME_EN, SITE_DESCRIPTION, SITE_TAGLINE } from '@/lib/site-b
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/app/(ja)/page', () => ({ default: () => null }))
-vi.mock('@/app/(ja)/privacy/page', () => ({ default: () => null }))
-vi.mock('@/app/(ja)/terms/page', () => ({ default: () => null }))
+vi.mock('@/app/(ja)/privacy/page', () => ({ default: () => null, metadata: {} }))
+vi.mock('@/app/(ja)/terms/page', () => ({ default: () => null, metadata: {} }))
 vi.mock('@/app/(ja)/notes/[slug]/page', async () => {
   const { JsonLd, buildNoteJsonLd } = await import('@/lib/hp/structured-data')
   return { default: async ({ params }: { params: Promise<{ slug: string }> }) => {

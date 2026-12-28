@@ -197,6 +197,13 @@ export default async function HomePage() {
 
       <section className="hp-section-shell hp-section-pad">
         <p className="hp-intro-text">{renderIntroTextWithTrainerLink()}</p>
+        <Link
+          href="/studio"
+          className="hp-plain-link group mt-8 inline-flex min-h-11 items-center gap-3 text-[0.9375rem] tracking-[0.08em]"
+        >
+          スタジオを見る
+          <ArrowRight className="hp-arrow-nudge h-4 w-4" strokeWidth={1.25} aria-hidden="true" />
+        </Link>
       </section>
 
       <section id="works" className="scroll-mt-24 pb-[clamp(6rem,10vw,10rem)] md:scroll-mt-28">
