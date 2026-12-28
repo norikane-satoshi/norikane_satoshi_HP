@@ -24,7 +24,7 @@ const PHOTOS: StudioPhoto[] = [
   { src: "/hp/studio-client-view.jpg", alt: "お客様の席から見た正面。左の壁に民生モニター、右の机に作業用のモニターとマスターモニターがある" },
   { src: "/hp/studio-sofa.jpg", alt: "立ち会い用のソファとテーブル、コート掛け" },
   { src: "/hp/studio-desk.jpg", alt: "グレーディング用の机。右にマスターモニター、左に作業用のモニターが2台ある" },
-  { src: "/hp/studio-desk-side.jpg", alt: "ソファ側から見た机とマスターモニター。窓は遮光カーテンで閉じている" },
+  { src: "/hp/studio-desk-angle.jpg", alt: "斜めから見た机。手前に操作パネル、右にマスターモニターがある" },
   { src: "/hp/studio-coffee.jpg", alt: "コーヒーのドリッパーとケトル" },
 ]
 
