@@ -1,3 +1,4 @@
+import { getUpcomingTalks } from "@/components/hp/press-data"
 import type { NoteSummary } from "@/lib/notion/server/fetch-note"
 
 export type HomeNoteCard = {
@@ -55,8 +56,11 @@ export const EXTERNAL_NOTES: readonly Omit<HomeNoteCard, "external">[] = [
   },
 ]
 
-/** Notion のノートと外部記事を、新しい順に並べたカード一覧にする。 */
-export function buildHomeNoteCards(notes: readonly NoteSummary[]): HomeNoteCard[] {
+/**
+ * Notion のノート、外部記事、開催前の登壇の告知を、新しい順に並べたカード一覧にする。
+ * today（JST の YYYY-MM-DD）を過ぎた登壇は告知から外れ、登壇記録に移る。
+ */
+export function buildHomeNoteCards(notes: readonly NoteSummary[], today: string): HomeNoteCard[] {
   const ownNotes = notes.map((note) => ({
     sortDate: note.createdTime.slice(0, 10),
     card: {
@@ -74,7 +78,20 @@ export function buildHomeNoteCards(notes: readonly NoteSummary[]): HomeNoteCard[
     card: { ...note, external: true },
   }))
 
-  return [...ownNotes, ...externalNotes]
+  const upcomingTalks = getUpcomingTalks(today).map(({ title, links, upcoming }) => ({
+    sortDate: upcoming.date,
+    card: {
+      key: `talk-${upcoming.date}`,
+      href: links[0]?.href ?? "",
+      title,
+      label: upcoming.label,
+      thumbnailSrc: upcoming.thumbnailSrc,
+      external: true,
+      publishedAt: upcoming.date,
+    },
+  }))
+
+  return [...ownNotes, ...externalNotes, ...upcomingTalks]
     .sort((a, b) => b.sortDate.localeCompare(a.sortDate))
     .map(({ card }) => card)
 }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { ArrowUpRight, X } from "lucide-react"
 import { HP_MODAL_OVERLAY_Z_INDEX } from "@/components/hp/modal-layer"
-import { PRESS_CATEGORIES, type PressItem, type PressLink } from "@/components/hp/press-data"
+import { getPressCategories, type PressItem, type PressLink } from "@/components/hp/press-data"
 
 const focusableSelector = [
   "a[href]",
@@ -53,10 +53,10 @@ function sortByPeriod(items: readonly PressItem[]) {
 }
 
 /** 登壇・掲載の一覧。カテゴリごとに新しい順で並べる。 */
-function PressList() {
+function PressList({ today }: { today: string }) {
   return (
     <div className="flex flex-col">
-      {PRESS_CATEGORIES.map((category) => (
+      {getPressCategories(today).map((category) => (
         <section
           key={category.title}
           aria-labelledby={`press-${category.title}`}
@@ -111,8 +111,9 @@ function PressList() {
 /**
  * プロフィール欄の「登壇・掲載」ボタンと、その一覧を出すモーダル。
  * URL が #press のときも開く（ナビの「登壇・掲載」から来た場合）。
+ * today（JST の YYYY-MM-DD）はサーバーで決めて渡す。サーバーとブラウザで開催前かどうかの判定をそろえるため。
  */
-export function PressDialog() {
+export function PressDialog({ today }: { today: string }) {
   const [open, setOpen] = useState(false)
   const dialogRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -207,7 +208,7 @@ export function PressDialog() {
                 </button>
               </div>
               <div className="overflow-y-auto pr-1 md:pr-2">
-                <PressList />
+                <PressList today={today} />
               </div>
             </div>
           </div>,
@@ -233,7 +234,7 @@ export function PressDialog() {
       {/* 検索エンジンや AI はボタンを押さないので、閉じている間も一覧をページに置いておく。 */}
       {open ? null : (
         <div hidden>
-          <PressList />
+          <PressList today={today} />
         </div>
       )}
       {dialog}

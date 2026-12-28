@@ -3,11 +3,22 @@ export type PressLink = {
   href: string
 }
 
+/** 開催前の登壇。開催日（JST）まではノート欄で告知し、翌日から登壇記録に出す。 */
+export type UpcomingTalk = {
+  /** 開催日（JST, YYYY-MM-DD） */
+  date: string
+  /** ノート欄のカードに出す種別 */
+  label: string
+  /** 主催者の公式サムネイル（16:9） */
+  thumbnailSrc: string
+}
+
 export type PressItem = {
   period: string
   title: string
   description: string
   links: PressLink[]
+  upcoming?: UpcomingTalk
 }
 
 export type PressCategory = {
@@ -19,6 +30,24 @@ export const PRESS_CATEGORIES: PressCategory[] = [
   {
     title: "登壇・セミナー",
     items: [
+      {
+        period: "2027年1月",
+        title:
+          "カラーグレーディングはAIにどこまで任せられる？ ― 現役カラリストが DaVinci Resolve で実演（デジタルスケープ）",
+        description:
+          "デジタルスケープ主催のセミナーに登壇。素材の整理、色空間の扱い、露出やカメラ間の色合わせを AI で事前に作った土台から、DaVinci Resolve で仕上げていく工程を実演し、何を AI に任せ、何が人の判断として残るのかを解説した。",
+        links: [
+          {
+            label: "https://www.dsp.co.jp/event/270129_davinci_resolve",
+            href: "https://www.dsp.co.jp/event/270129_davinci_resolve",
+          },
+        ],
+        upcoming: {
+          date: "2027-01-29",
+          label: "セミナー",
+          thumbnailSrc: "/notes/thumbnails/dsp-seminar-20270129.webp",
+        },
+      },
       {
         period: "2026年11月",
         title: "Inter BEE 2026 / ブラックマジックデザイン ブース（幕張メッセ）",
@@ -170,3 +199,25 @@ export const PRESS_CATEGORIES: PressCategory[] = [
     ],
   },
 ]
+
+/** JST の日付（YYYY-MM-DD）。登壇が開催前かどうかの判定に使う。 */
+export function getJstDateKey(now: Date = new Date()) {
+  return new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10)
+}
+
+function isUpcomingTalk(item: PressItem, today: string): item is PressItem & { upcoming: UpcomingTalk } {
+  return item.upcoming !== undefined && item.upcoming.date >= today
+}
+
+/** 登壇記録に出す一覧。開催日を過ぎていない登壇は除く。 */
+export function getPressCategories(today: string): PressCategory[] {
+  return PRESS_CATEGORIES.map((category) => ({
+    ...category,
+    items: category.items.filter((item) => !isUpcomingTalk(item, today)),
+  }))
+}
+
+/** ノート欄で告知する、開催日を過ぎていない登壇。 */
+export function getUpcomingTalks(today: string) {
+  return PRESS_CATEGORIES.flatMap((category) => category.items.filter((item) => isUpcomingTalk(item, today)))
+}

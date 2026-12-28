@@ -3,7 +3,7 @@
 import "@testing-library/jest-dom/vitest"
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
-import { PRESS_CATEGORIES } from "@/components/hp/press-data"
+import { PRESS_CATEGORIES, getJstDateKey, getPressCategories, getUpcomingTalks } from "@/components/hp/press-data"
 import { HP_MODAL_OVERLAY_Z_INDEX } from "@/components/hp/modal-layer"
 import { PressDialog } from "@/components/hp/press-section"
 
@@ -13,8 +13,11 @@ function getLinkText(label: string, href: string) {
   return host === "web.archive.org" ? "web.archive.org（保存版）" : host
 }
 
+/** すべての登壇が開催済みになる日。 */
+const TODAY = "2027-02-01"
+
 function openDialog() {
-  render(<PressDialog />)
+  render(<PressDialog today={TODAY} />)
   fireEvent.click(screen.getByRole("button", { name: "登壇・掲載" }))
   return screen.getByRole("dialog", { name: "登壇・メディア掲載 / 実績" })
 }
@@ -25,7 +28,7 @@ describe("PressDialog", () => {
   })
 
   it("keeps the list closed until the profile button opens it in a noir modal", () => {
-    render(<PressDialog />)
+    render(<PressDialog today={TODAY} />)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
 
     const trigger = screen.getByRole("button", { name: "登壇・掲載" })
@@ -38,7 +41,7 @@ describe("PressDialog", () => {
   })
 
   it("keeps the closed list in the page as hidden markup, and only once when open", () => {
-    const { container } = render(<PressDialog />)
+    const { container } = render(<PressDialog today={TODAY} />)
     const items = PRESS_CATEGORIES.flatMap((category) => category.items)
     for (const item of items) {
       expect(within(container).getByText(item.title)).not.toBeVisible()
@@ -62,7 +65,7 @@ describe("PressDialog", () => {
 
   it("opens from the #press hash used by the navigation", () => {
     window.location.hash = "#press"
-    render(<PressDialog />)
+    render(<PressDialog today={TODAY} />)
     expect(screen.getByRole("dialog", { name: "登壇・メディア掲載 / 実績" })).toBeInTheDocument()
     cleanup()
     expect(window.location.hash).toBe("")
@@ -76,7 +79,7 @@ describe("PressDialog", () => {
       "メディア掲載・事例紹介",
       "紹介動画制作",
     ])
-    expect(PRESS_CATEGORIES.flatMap((category) => category.items)).toHaveLength(11)
+    expect(PRESS_CATEGORIES.flatMap((category) => category.items)).toHaveLength(12)
 
     for (const category of PRESS_CATEGORIES) {
       const section = within(dialog).getByRole("region", { name: category.title })
@@ -95,7 +98,28 @@ describe("PressDialog", () => {
       .getAllByRole("listitem")
       .map((item) => item.querySelector("p")?.textContent)
 
-    expect(periods).toEqual(["2026年11月", "2026年10月", "2025年5月", "2024年11月", "2024年11月", "2024年9月"])
+    expect(periods).toEqual(["2027年1月", "2026年11月", "2026年10月", "2025年5月", "2024年11月", "2024年11月", "2024年9月"])
+  })
+
+  it("keeps an upcoming talk out of the list until the day after it, in JST", () => {
+    const seminarTitle = (today: string) =>
+      getPressCategories(today)
+        .flatMap((category) => category.items)
+        .some((item) => item.title.startsWith("カラーグレーディングはAIにどこまで任せられる？"))
+
+    expect(seminarTitle("2027-01-29")).toBe(false)
+    expect(getUpcomingTalks("2027-01-29").map((item) => item.upcoming.date)).toEqual(["2027-01-29"])
+    expect(seminarTitle("2027-01-30")).toBe(true)
+    expect(getUpcomingTalks("2027-01-30")).toEqual([])
+
+    render(<PressDialog today="2027-01-29" />)
+    fireEvent.click(screen.getByRole("button", { name: "登壇・掲載" }))
+    expect(document.querySelectorAll("[data-press-item]")).toHaveLength(11)
+  })
+
+  it("switches the JST date at midnight in Tokyo", () => {
+    expect(getJstDateKey(new Date("2027-01-29T14:59:59Z"))).toBe("2027-01-29")
+    expect(getJstDateKey(new Date("2027-01-29T15:00:00Z"))).toBe("2027-01-30")
   })
 
   it("keeps the Jukkakukan media item as one item with the two specified links", () => {
