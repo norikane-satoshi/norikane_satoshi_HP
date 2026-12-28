@@ -18,6 +18,7 @@ import {
   syncCalendarEventIntent,
   syncCalendarCancellation,
 } from "@/lib/booking/server/calendar-event-lifecycle"
+import { jstDateKey } from "@/lib/booking/domain/meeting"
 import { confirmRecoveredBooking } from "@/lib/booking/server/create-booking"
 import { settleBooking } from "@/lib/booking/server/settle-booking"
 import { prisma } from "@/lib/prisma"
@@ -172,8 +173,12 @@ export async function GET(request: NextRequest) {
               status: BOOKING_CALENDAR_EVENT_STATUS.confirmed,
               OR: [
                 { bookingGroup: { status: "PENDING_GCAL" } },
-                { lastVerifiedAt: null },
-                { lastVerifiedAt: { lt: verifyBefore } },
+                // An ended booking is left as it is: recreating its deleted hold would add a second
+                // IB_仕事 row beside the finished work.
+                {
+                  endValue: { gt: jstDateKey(new Date()) },
+                  OR: [{ lastVerifiedAt: null }, { lastVerifiedAt: { lt: verifyBefore } }],
+                },
               ],
             },
           ],
