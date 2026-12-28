@@ -118,6 +118,7 @@ describe("featured works data", () => {
       "wkbmPAATsJI",
       "7yXzwJUuXnI",
       "I2K5UtUIHD0",
+      "DK0-Du9T_A0",
     ])
     expect(LIVE_REEL_VIDEOS).toEqual(
       expect.arrayContaining([
@@ -137,7 +138,7 @@ describe("featured works data", () => {
       "CM",
       "MV",
     ])
-    expect(FEATURED_PLAYLIST_WORKS[0]?.videos).toHaveLength(13)
+    expect(FEATURED_PLAYLIST_WORKS[0]?.videos).toHaveLength(14)
     expect(FEATURED_PLAYLIST_WORKS[1]?.videos.map((video) => video.videoId)).toEqual([
       "Eo2IIH-w3h8",
       "fStjAoAOlbQ",

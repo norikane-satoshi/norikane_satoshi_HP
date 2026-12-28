@@ -128,6 +128,18 @@ export const PRESS_CATEGORIES: PressCategory[] = [
     title: "メディア掲載・事例紹介",
     items: [
       {
+        period: "2021年",
+        title: "デジタルスケープ「映像を作る職人たち ～カラリスト篇～」— カラリストの仕事紹介",
+        description:
+          "映像制作に携わる職種を紹介するシリーズの第1弾で、IMAGICAエンタテインメントメディアサービスのカラリストとして取材を受け、カラリストの役割とやりがいを動画インタビューで語った。",
+        links: [
+          {
+            label: "https://www.dsp.co.jp/tocreator/movie/career-movie/craftspeople_colorist",
+            href: "https://www.dsp.co.jp/tocreator/movie/career-movie/craftspeople_colorist",
+          },
+        ],
+      },
+      {
         period: "2024年",
         title: "Huluドラマ『十角館の殺人』— インカメラVFXによるルック作り",
         description:
