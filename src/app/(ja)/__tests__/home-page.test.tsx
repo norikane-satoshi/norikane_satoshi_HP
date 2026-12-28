@@ -2,7 +2,7 @@
 
 import "@testing-library/jest-dom/vitest"
 import { cleanup, render, screen, within } from "@testing-library/react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 
 import HomePage from "@/app/(ja)/page"
 import {
@@ -33,8 +33,35 @@ vi.mock("@/lib/notion/server/fetch-note", () => ({
 }))
 
 describe("HomePage", () => {
+  // 開催前の登壇はノート欄に出るので、すべての登壇が開催済みになる日に固定する。
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2027-02-01T00:00:00+09:00"))
+  })
+
+  afterAll(() => {
+    vi.useRealTimers()
+  })
+
   afterEach(() => {
     cleanup()
+  })
+
+  it("announces an upcoming talk in Notes and keeps it out of Talks & Press until it is held", async () => {
+    vi.setSystemTime(new Date("2027-01-29T23:59:00+09:00"))
+    try {
+      const { container } = render(await HomePage())
+      const href = "https://www.dsp.co.jp/event/270129_davinci_resolve"
+      const card = container.querySelector(`[data-hp-note-card][href="${href}"]`)
+
+      expect(container.querySelector("[data-hp-note-card]")).toBe(card)
+      expect(card?.querySelector("img")).toBeInTheDocument()
+      expect(card).toHaveTextContent("セミナー")
+      expect(card?.querySelector("time")).toHaveAttribute("datetime", "2027-01-29")
+      expect(container.querySelector(`[data-press-item] a[href="${href}"]`)).not.toBeInTheDocument()
+    } finally {
+      vi.setSystemTime(new Date("2027-02-01T00:00:00+09:00"))
+    }
   })
 
   it("renders the noir page with sections in works, notes, profile order", async () => {

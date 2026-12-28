@@ -4,6 +4,7 @@ import Link from "next/link"
 import { ArrowRight } from "lucide-react"
 import { FeaturedWorks } from "@/components/hp/featured-works"
 import { HeroSection } from "@/components/hp/hero-section"
+import { getJstDateKey } from "@/components/hp/press-data"
 import { PressDialog } from "@/components/hp/press-section"
 import { ProfilePhoto } from "@/components/hp/profile-photo"
 import { SectionHeading } from "@/components/hp/section-heading"
@@ -113,7 +114,7 @@ function renderIntroTextWithTrainerLink() {
   )
 }
 
-function ProfileSection() {
+function ProfileSection({ today }: { today: string }) {
   const { profile } = hpPublicContent
   return (
     <section id="profile" className="hp-surface-band scroll-mt-24 md:scroll-mt-28">
@@ -157,7 +158,7 @@ function ProfileSection() {
                   </a>
                 )
               })}
-              <PressDialog />
+              <PressDialog today={today} />
             </div>
           </div>
 
@@ -186,7 +187,9 @@ function ProfileSection() {
 }
 
 export default async function HomePage() {
-  const noteCards = buildHomeNoteCards(await listPublishedNotesForHome())
+  // 開催前の登壇はノート欄で告知し、開催日を過ぎたら登壇記録へ移す（revalidate で 1 時間以内に切り替わる）。
+  const today = getJstDateKey()
+  const noteCards = buildHomeNoteCards(await listPublishedNotesForHome(), today)
   return (
     <div>
       <JsonLd data={buildSiteJsonLd()} />
@@ -253,7 +256,7 @@ export default async function HomePage() {
         </div>
       </section>
 
-      <ProfileSection />
+      <ProfileSection today={today} />
 
     </div>
   )
