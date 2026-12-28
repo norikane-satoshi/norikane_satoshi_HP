@@ -279,6 +279,20 @@ describe("createCalendarEvent", () => {
     })
   })
 
+  it("leaves the date and content alone when only HP metadata is updated", async () => {
+    mocks.patch.mockResolvedValue({ data: {} })
+
+    await updateCalendarEvent({
+      calendarId: "primary", eventId: "evt", accessToken: "ya29.access-token", colorId: "4", customerName: "Client",
+    })
+
+    expect(mocks.patch).toHaveBeenCalledWith({
+      calendarId: "primary",
+      eventId: "evt",
+      requestBody: { colorId: "4", extendedProperties: { private: { customer_name: "Client" } } },
+    })
+  })
+
   it("makes a cancellation non-blocking and requests the Notion archive handshake", async () => {
     mocks.patch.mockResolvedValue({ data: { id: "evt-date-hold" } })
 
