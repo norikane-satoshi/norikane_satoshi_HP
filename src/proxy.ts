@@ -54,5 +54,5 @@ export default async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/privacy", "/terms", "/notes/:slug([a-z0-9-]+)", "/booking/:path*", "/i18n/:path*", "/(en|ko|zh-Hans|zh-Hant|es|fr|de|pt)/:path*"],
+  matcher: ["/", "/studio", "/privacy", "/terms", "/notes/:slug([a-z0-9-]+)", "/booking/:path*", "/i18n/:path*", "/(en|ko|zh-Hans|zh-Hant|es|fr|de|pt)/:path*"],
 }

@@ -55,6 +55,6 @@ describe('public locale request security', () => {
 })
 
 it('matches public and protected page routes but not static images or unrelated endpoints', () => {
-  for (const url of ['/', '/privacy', '/notes/correction', '/en/notes/correction', '/booking', '/booking/history']) expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true)
+  for (const url of ['/', '/studio', '/privacy', '/notes/correction', '/en/notes/correction', '/booking', '/booking/history']) expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true)
   for (const url of ['/images/profile.jpg', '/notes/diagrams/test.webp', '/notes/test.webp', '/icon.svg', '/_next/static/test.js', '/api/chatbot', '/login']) expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false)
 })

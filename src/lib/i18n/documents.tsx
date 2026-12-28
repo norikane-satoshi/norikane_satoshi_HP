@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation'
 import HomePage from '@/app/(ja)/page'
 import NotePage from '@/app/(ja)/notes/[slug]/page'
 import PrivacyPage, { metadata as privacyMetadata } from '@/app/(ja)/privacy/page'
+import StudioPage, { metadata as studioMetadata } from '@/app/(ja)/studio/page'
 import TermsPage, { metadata as termsMetadata } from '@/app/(ja)/terms/page'
 import { getPublishedNoteBySlug } from '@/lib/notion/server/fetch-note'
 import { extractNoteExcerpt } from '@/lib/notes/domain/excerpt'
@@ -59,6 +60,12 @@ function structuredTree(node: ReactNode, output: Set<string>, dictionary?: Dicti
   return 'children' in node.props ? cloneElement(node, { children: structuredTree(node.props.children, output, dictionary, locale) }) : node
 }
 
+const STATIC_PAGES = {
+  '/studio': { Page: StudioPage, metadata: studioMetadata },
+  '/privacy': { Page: PrivacyPage, metadata: privacyMetadata },
+  '/terms': { Page: TermsPage, metadata: termsMetadata },
+}
+
 export const getSourceDocument = cache(async (path: string) => {
   if (!isPublicPath(path)) notFound()
   let tree: ReactNode
@@ -66,11 +73,11 @@ export const getSourceDocument = cache(async (path: string) => {
   let description = SITE_DESCRIPTION
   let noteText = ''
   if (path === '/') tree = await HomePage()
-  else if (path === '/privacy' || path === '/terms') {
-    const metadata = path === '/privacy' ? privacyMetadata : termsMetadata
+  else if (path in STATIC_PAGES) {
+    const { Page, metadata } = STATIC_PAGES[path as keyof typeof STATIC_PAGES]
     title = String(metadata.title)
     description = String(metadata.description)
-    tree = path === '/privacy' ? PrivacyPage() : TermsPage()
+    tree = Page()
   } else {
     const slug = path.slice('/notes/'.length)
     const note = await getPublishedNoteBySlug(slug)

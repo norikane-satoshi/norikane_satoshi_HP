@@ -53,14 +53,14 @@ describe("NavHeader navigation", () => {
     vi.restoreAllMocks()
   })
 
-  const NAV_LABELS = ["作品", "ノート", "プロフィール"]
-  const NAV_HREFS = ["/#works", "/#philosophy", "/#profile"]
+  const NAV_LABELS = ["作品", "ノート", "プロフィール", "スタジオ"]
+  const NAV_HREFS = ["/#works", "/#philosophy", "/#profile", "/studio"]
 
   function readItems(items: Element[]) {
     return items.map((item) => [item.textContent?.trim(), item.querySelector("a")?.getAttribute("href")])
   }
 
-  it("orders navigation as works, notes, profile on desktop and mobile", () => {
+  it("orders navigation as works, notes, profile, studio on desktop and mobile", () => {
     const { container } = render(<NavHeader />)
 
     const expected = NAV_LABELS.map((label, index) => [label, NAV_HREFS[index]])

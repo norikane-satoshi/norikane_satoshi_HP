@@ -64,13 +64,16 @@ The home page is one page with anchored sections: Hero, `/#works` (作品), `/#p
 the page as `hidden` markup while closed, and playlist cards list their videos in `sr-only`. The biography is left out
 because it holds personal details.
 
-Individual pages: note articles (`/notes/<slug>`), booking (`/booking`, history, settings, edit), LINE booking
+Individual pages: the studio (`/studio`), note articles (`/notes/<slug>`), booking (`/booking`, history, settings, edit), LINE booking
 (`/line/booking`), login, signup, privacy, terms, and the public availability calendar (`/availability-calendar`).
 
 ## 4. Page guidance
 
 - Header: `.glass-bar`, fixed, full width. The logo is inverted through `--hp-logo-filter`. Desktop nav: 作品 /
-  ノート / プロフィール; the active item shows a small dot.
+  ノート / プロフィール / スタジオ; the active item shows a small dot.
+- Studio: the `.hp-latin-display` title over a rule, Info and Equipment as native `<details>` rows (both open), then the
+  photos edge to edge without gaps, uncropped at 3:2. A photo opens enlarged. The home page only links to it, with a
+  plain text link under the intro.
 - Hero: full-width muted footage, 10 s per scene with a dip to black. `HERO_CLIPS` (priority, fixed order) plays
   first, then the playlist videos that carry `hero` in `src/components/hp/featured-works-data.ts`, shuffled. The frame
   takes each scene's picture aspect (`aspect`, default 16:9; burned-in letterbox excluded), so there are no black bars

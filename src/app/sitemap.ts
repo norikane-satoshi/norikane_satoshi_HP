@@ -5,7 +5,7 @@ import { LOCALES, languageAlternates, localizedPath } from "@/lib/i18n/locales";
 
 export const dynamic = "force-static";
 
-const STATIC_PATHS = ["/", "/privacy", "/terms"] as const;
+const STATIC_PATHS = ["/", "/studio", "/privacy", "/terms"] as const;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticPages = STATIC_PATHS.map((path) => ({

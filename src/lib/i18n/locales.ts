@@ -13,7 +13,7 @@ export function isLocale(value: unknown): value is Locale {
 }
 export function isLanguage(value: unknown): value is Language { return value === 'ja' || isLocale(value) }
 export function isPublicPath(path: string) {
-  return path === '/' || path === '/privacy' || path === '/terms' || /^\/notes\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path)
+  return path === '/' || path === '/studio' || path === '/privacy' || path === '/terms' || /^\/notes\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path)
 }
 export function localizedPath(path: string, locale: Language) {
   return locale === 'ja' ? path : `/${locale}${path === '/' ? '' : path}`

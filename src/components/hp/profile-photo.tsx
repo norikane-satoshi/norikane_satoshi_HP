@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useEffect, useRef, useState } from "react"
+import { Fragment, useCallback, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import Image from "next/image"
 import { X } from "lucide-react"
@@ -11,9 +11,8 @@ import {
   type BiographyText,
 } from "@/components/hp/biography-data"
 import { HP_MODAL_OVERLAY_Z_INDEX } from "@/components/hp/modal-layer"
+import { useModal } from "@/components/hp/use-modal"
 import { SITE_OWNER_NAME_EN } from "@/lib/site-brand"
-
-const FOCUSABLE_SELECTOR = "a[href], button:not([disabled]), [tabindex]:not([tabindex='-1'])"
 
 function BiographyParagraph({ parts }: { parts: BiographyText[] }) {
   return (
@@ -43,64 +42,9 @@ export function ProfilePhoto() {
   const dialogRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const close = useCallback(() => setOpen(false), [])
 
-  useEffect(() => {
-    if (!open) return
-
-    const previousActiveElement =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const triggerElement = triggerRef.current
-
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault()
-        setOpen(false)
-        return
-      }
-
-      if (e.key !== "Tab" || !dialogRef.current) {
-        return
-      }
-
-      const focusable = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-      ).filter((element) => !element.hasAttribute("disabled") && element.tabIndex !== -1)
-
-      if (focusable.length === 0) {
-        e.preventDefault()
-        return
-      }
-
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault()
-        last.focus()
-        return
-      }
-
-      if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault()
-        first.focus()
-      }
-    }
-
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = "hidden"
-    closeButtonRef.current?.focus()
-    document.addEventListener("keydown", handleKey)
-
-    return () => {
-      document.body.style.overflow = prevOverflow
-      document.removeEventListener("keydown", handleKey)
-      if (previousActiveElement?.isConnected) {
-        previousActiveElement.focus()
-      } else {
-        triggerElement?.focus()
-      }
-    }
-  }, [open])
+  useModal(open, close, { dialogRef, triggerRef, closeButtonRef })
 
   const canUseDocument = typeof document !== "undefined"
   const dialog = canUseDocument
@@ -138,7 +82,7 @@ export function ProfilePhoto() {
                 <button
                   ref={closeButtonRef}
                   type="button"
-                  onClick={() => setOpen(false)}
+                  onClick={close}
                   className="hp-icon-badge fixed right-4 top-4 z-10 bg-[var(--bg-base)]/60 backdrop-blur-sm md:right-8 md:top-8"
                   aria-label="閉じる"
                 >
