@@ -23,7 +23,7 @@ describe("StudioPage", () => {
       ["Equipment", true],
     ])
     expect(rows[0]).toHaveTextContent("コーヒーでおもてなしします")
-    expect(rows[0]).toHaveTextContent("ベランダに出れば喫煙もできます")
+    expect(rows[0]).toHaveTextContent("ベランダで喫煙も可能です")
     expect(rows[1]).toHaveTextContent("Sony BVM-HX3110")
     expect(rows[1]).toHaveTextContent("Sony BRAVIA 8 II")
   })

@@ -52,7 +52,7 @@ export default function StudioPage() {
         </div>
         <StudioRow title="Info">
           <p>東京都文京区のグレーディングルームです。</p>
-          <p>立ち会いでお越しの際は、コーヒーでおもてなしします。ベランダに出れば喫煙もできます。</p>
+          <p>立ち会いでお越しの際は、コーヒーでおもてなしします。ベランダで喫煙も可能です。</p>
         </StudioRow>
         <StudioRow title="Equipment">
           <dl className="grid gap-x-8 gap-y-4 md:grid-cols-[max-content_minmax(0,1fr)] md:gap-y-2">
