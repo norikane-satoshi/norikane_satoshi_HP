@@ -61,8 +61,8 @@ export type CalendarEventUpdateInput = {
   calendarId: string
   eventId: string
   accessToken: string
-  start: string
-  end: string
+  start?: string
+  end?: string
   dateOnly?: boolean
   summary?: string
   description?: string
@@ -624,8 +624,8 @@ export async function updateCalendarEvent(input: CalendarEventUpdateInput): Prom
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.colorId !== undefined ? { colorId: input.colorId } : {}),
       ...(input.transparency !== undefined ? { transparency: input.transparency } : {}),
-      start: input.dateOnly ? { date: input.start } : { dateTime: input.start },
-      end: input.dateOnly ? { date: input.end } : { dateTime: input.end },
+      ...(input.start !== undefined ? { start: input.dateOnly ? { date: input.start } : { dateTime: input.start } } : {}),
+      ...(input.end !== undefined ? { end: input.dateOnly ? { date: input.end } : { dateTime: input.end } } : {}),
       ...(Object.keys(privateProperties).length > 0
         ? {
             extendedProperties: {

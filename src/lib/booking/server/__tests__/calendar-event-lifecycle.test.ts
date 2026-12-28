@@ -166,6 +166,56 @@ describe("booking calendar event lifecycle", () => {
     }))
   })
 
+  describe("once the booking has its IB_仕事 row", () => {
+    const hold = event({ status: BOOKING_CALENDAR_EVENT_STATUS.confirmed, summary: "【仮キープ】案件 / Client" })
+    // The owner set a time, renamed the row and wrote a memo in it; cc-notion copied all three to the event.
+    const edited = {
+      id: "group1", bookingGroupId: "group_1",
+      start: "2026-11-03T10:00:00+09:00", end: "2026-11-03T20:00:00+09:00", dateOnly: false,
+      summary: "【仮キープ】案件 / Client（13時入り）", description: "description\n\n機材は先方が用意",
+      colorId: "4", notionTaskType: "仮押さえ", transparency: "transparent",
+    }
+    const metadata = {
+      notion_page_id: "page_1", booking_group_id: "group_1", notion_task_type: "仮押さえ",
+      customer_name: "Client", customer_company: "Studio", notion_context: "オフィス",
+    }
+    const verify = () => syncCalendarEventIntent({
+      event: hold, calendarId: "calendar_1", accessToken: "token", verifyConfirmed: true,
+    })
+
+    it("leaves the owner's time, title and memo alone in the daily reconcile", async () => {
+      mocks.getCalendarEvent.mockResolvedValue({ ...edited, privateProperties: metadata })
+
+      expect(await verify()).toEqual({ eventId: "group1", action: "verified", ok: true })
+      expect(mocks.updateCalendarEvent).not.toHaveBeenCalled()
+    })
+
+    it("repairs only the fields HP owns", async () => {
+      mocks.getCalendarEvent.mockResolvedValue({
+        ...edited, colorId: "9", privateProperties: { ...metadata, customer_company: "" },
+      })
+
+      expect(await verify()).toEqual({ eventId: "group1", action: "updated", ok: true })
+      const [input] = mocks.updateCalendarEvent.mock.calls[0]
+      expect(input).toMatchObject({ eventId: "group1", colorId: "4", customerCompany: "Studio" })
+      for (const field of ["start", "end", "dateOnly", "summary", "description", "notionTaskType"]) {
+        expect(input).not.toHaveProperty(field)
+      }
+    })
+
+    it("still writes a change the customer makes", async () => {
+      mocks.getCalendarEvent.mockResolvedValue({ ...edited, privateProperties: metadata })
+
+      await syncCalendarEventIntent({
+        event: { ...hold, status: BOOKING_CALENDAR_EVENT_STATUS.pendingUpdate, startValue: "2026-11-05", endValue: "2026-11-06" },
+        calendarId: "calendar_1", accessToken: "token",
+      })
+      expect(mocks.updateCalendarEvent).toHaveBeenCalledWith(expect.objectContaining({
+        start: "2026-11-05", end: "2026-11-06", dateOnly: true, description: "description",
+      }))
+    })
+  })
+
   it.each([
     BOOKING_CALENDAR_EVENT_STATUS.confirmed,
     BOOKING_CALENDAR_EVENT_STATUS.pendingUpdate,

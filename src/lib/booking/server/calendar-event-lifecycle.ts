@@ -140,6 +140,14 @@ async function preserveObservedBookingConfirmation(
   return { ...event, ...data }
 }
 
+/**
+ * Once cc-notion has made the booking's IB_仕事 row, the event mirrors that row: its title, time, memo and
+ * task type are the owner's. Writing the original request back would erase the owner's edits in the row.
+ */
+function isLinkedToNotionRow(existing: Pick<CalendarEventSnapshot, "privateProperties">): boolean {
+  return Boolean(existing.privateProperties?.notion_page_id)
+}
+
 function calendarProjectionMatches(
   existing: {
     start?: string
@@ -150,20 +158,23 @@ function calendarProjectionMatches(
     colorId?: string
     notionTaskType?: string
     transparency?: string
-    privateProperties?: Record<string, string>
+    privateProperties: Record<string, string>
   },
   event: BookingCalendarEvent,
   groupFields: CalendarGroupFields,
 ): boolean {
   if (!existing.start || !existing.end || existing.dateOnly === undefined) return true
   const expectedTransparency = event.transparency ?? "opaque"
-  return existing.dateOnly === event.dateOnly
+  const contentMatches = isLinkedToNotionRow(existing) || (
+    existing.dateOnly === event.dateOnly
     && sameCalendarValue(existing.start, event.startValue, event.dateOnly)
     && sameCalendarValue(existing.end, event.endValue, event.dateOnly)
     && existing.summary === calendarBookingSummary(event.summary, event.notionTaskType)
     && existing.description === event.description
-    && existing.colorId === event.colorId
     && existing.notionTaskType === (event.notionTaskType ?? undefined)
+  )
+  return contentMatches
+    && existing.colorId === event.colorId
     && (existing.transparency ?? "opaque") === expectedTransparency
     && (groupFields.customerName === undefined || existing.privateProperties?.customer_name === groupFields.customerName)
     && (groupFields.customerCompany === undefined || (existing.privateProperties?.customer_company ?? "") === groupFields.customerCompany)
@@ -175,21 +186,24 @@ async function updateCalendarEventFromIntent(input: {
   calendarId: string
   accessToken: string
   groupFields: CalendarGroupFields
+  keepContent?: boolean
 }): Promise<void> {
-  const { event, calendarId, accessToken, groupFields } = input
+  const { event, calendarId, accessToken, groupFields, keepContent } = input
   await updateCalendarEvent({
     calendarId,
     eventId: event.eventId,
     accessToken,
-    start: event.startValue,
-    end: event.endValue,
-    dateOnly: event.dateOnly,
-    summary: calendarBookingSummary(event.summary, event.notionTaskType),
-    description: event.description,
+    ...(keepContent ? {} : {
+      start: event.startValue,
+      end: event.endValue,
+      dateOnly: event.dateOnly,
+      summary: calendarBookingSummary(event.summary, event.notionTaskType),
+      description: event.description,
+      notionTaskType: event.notionTaskType === "本予約" ? "本予約" as const : "仮押さえ" as const,
+    }),
     colorId: event.colorId,
     bookingGroupId: event.bookingGroupId,
     ...groupFields,
-    notionTaskType: event.notionTaskType === "本予約" ? "本予約" : "仮押さえ",
     transparency: event.transparency === "transparent" ? "transparent" : "opaque",
   })
 }
@@ -315,7 +329,9 @@ export async function syncCalendarEventIntent(input: {
         assertCalendarEventOwnership(existing, event)
         event = await preserveObservedBookingConfirmation(existing, event)
         if (!calendarProjectionMatches(existing, event, groupFields)) {
-          await updateCalendarEventFromIntent({ event, calendarId, accessToken, groupFields })
+          await updateCalendarEventFromIntent({
+            event, calendarId, accessToken, groupFields, keepContent: isLinkedToNotionRow(existing),
+          })
           await prisma.bookingCalendarEvent.update({
             where: { eventId: event.eventId },
             data: { lastVerifiedAt: new Date(), lastErrorCode: null },
